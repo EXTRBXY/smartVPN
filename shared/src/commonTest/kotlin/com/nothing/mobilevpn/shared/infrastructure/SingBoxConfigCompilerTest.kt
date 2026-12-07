@@ -1,7 +1,12 @@
 package com.nothing.mobilecore.shared.infrastructure
 
 import com.nothing.mobilecore.shared.domain.DnsMode
+import com.nothing.mobilecore.shared.domain.MultiplexOptions
+import com.nothing.mobilecore.shared.domain.ProxyProtocol
+import com.nothing.mobilecore.shared.domain.TlsExtras
+import com.nothing.mobilecore.shared.domain.TransportExtras
 import com.nothing.mobilecore.shared.domain.TunnelPolicy
+import com.nothing.mobilecore.shared.domain.XhttpDownload
 import com.nothing.mobilecore.shared.domain.VlessProfile
 import com.nothing.mobilecore.shared.domain.VlessSecurity
 import com.nothing.mobilecore.shared.domain.VlessTransport
@@ -145,4 +150,137 @@ class SingBoxConfigCompilerTest {
         assertEquals(true, transport["no_grpc_header"]!!.jsonPrimitive.content.toBoolean())
         assertEquals("8-16", transport["xmux"]!!.jsonObject["max_concurrency"]!!.jsonPrimitive.content)
     }
+
+    @Test
+    fun compile_realityWithoutFingerprintEnablesUtls() {
+        val reality = profile.copy(
+            security = VlessSecurity.REALITY,
+            fingerprint = null,
+            realityPublicKey = "A".repeat(43),
+            realityShortId = null,
+        )
+        val json = SingBoxConfigCompiler().compile(reality, policy).getOrThrow()
+        val tls = Json.parseToJsonElement(json).jsonObject["outbounds"]!!.jsonArray.first().jsonObject["tls"]!!.jsonObject
+        val utls = tls["utls"]!!.jsonObject
+        assertEquals(true, utls["enabled"]!!.jsonPrimitive.content.toBoolean())
+        assertEquals(null, utls["fingerprint"])
+        assertEquals(null, tls["reality"]!!.jsonObject["short_id"])
+    }
+
+    @Test
+    fun compile_writesDownloadMuxTlsAndTransports() {
+        val compiler = SingBoxConfigCompiler()
+        val download = profile.copy(
+            type = VlessTransport.XHTTP,
+            xhttpMode = XhttpMode.AUTO,
+            xhttpExtra = XhttpExtra(
+                download = XhttpDownload(
+                    server = "dl.example",
+                    serverPort = 8443,
+                    security = VlessSecurity.REALITY,
+                    sni = "dl.example",
+                    realityPublicKey = "A".repeat(43),
+                    fingerprint = null,
+                ),
+            ),
+        )
+        val downloadJson = outbound(compiler.compile(download, policy).getOrThrow())["transport"]!!
+            .jsonObject["download"]!!.jsonObject
+        assertEquals("100-1000", downloadJson["x_padding_bytes"]!!.jsonPrimitive.content)
+        assertEquals("dl.example", downloadJson["server"]!!.jsonPrimitive.content)
+        assertEquals(8443, downloadJson["server_port"]!!.jsonPrimitive.content.toInt())
+        val downloadTls = downloadJson["tls"]!!.jsonObject
+        assertEquals(true, downloadTls["utls"]!!.jsonObject["enabled"]!!.jsonPrimitive.content.toBoolean())
+        assertEquals(null, downloadTls["utls"]!!.jsonObject["fingerprint"])
+        assertEquals("A".repeat(43), downloadTls["reality"]!!.jsonObject["public_key"]!!.jsonPrimitive.content)
+
+        val mux = outbound(compiler.compile(profile.copy(multiplex = MultiplexOptions(enabled = true, protocol = "h2mux")), policy).getOrThrow())
+        assertEquals(true, mux["multiplex"]!!.jsonObject["enabled"]!!.jsonPrimitive.content.toBoolean())
+        assertEquals("h2mux", mux["multiplex"]!!.jsonObject["protocol"]!!.jsonPrimitive.content)
+
+        val tls = outbound(
+            compiler.compile(profile.copy(tlsExtras = TlsExtras(insecure = true, minVersion = "1.2")), policy).getOrThrow(),
+        )["tls"]!!.jsonObject
+        assertEquals(true, tls["insecure"]!!.jsonPrimitive.content.toBoolean())
+        assertEquals("1.2", tls["min_version"]!!.jsonPrimitive.content)
+
+        val kcp = outbound(
+            compiler.compile(
+                profile.copy(type = VlessTransport.KCP, transportExtras = TransportExtras(kcpMtu = 1350, kcpHeader = "none")),
+                policy,
+            ).getOrThrow(),
+        )["transport"]!!.jsonObject
+        assertEquals("mkcp", kcp["type"]!!.jsonPrimitive.content)
+        assertEquals(1350, kcp["mtu"]!!.jsonPrimitive.content.toInt())
+
+        val http = outbound(
+            compiler.compile(
+                profile.copy(type = VlessTransport.HTTP, transportExtras = TransportExtras(httpMethod = "GET")),
+                policy,
+            ).getOrThrow(),
+        )["transport"]!!.jsonObject
+        assertEquals("http", http["type"]!!.jsonPrimitive.content)
+        assertEquals("GET", http["method"]!!.jsonPrimitive.content)
+
+        val grpc = outbound(
+            compiler.compile(profile.copy(type = VlessTransport.GRPC, grpcServiceName = "svc"), policy).getOrThrow(),
+        )["transport"]!!.jsonObject
+        assertEquals("grpc", grpc["type"]!!.jsonPrimitive.content)
+        assertEquals("svc", grpc["service_name"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun compile_writesVmessTlsExtrasAndEarlyData() {
+        val compiler = SingBoxConfigCompiler()
+        val vmess = outbound(
+            compiler.compile(
+                profile.copy(
+                    protocol = ProxyProtocol.VMESS,
+                    vmessSecurity = "aes-128-gcm",
+                    alterId = 2,
+                    globalPadding = true,
+                ),
+                policy,
+            ).getOrThrow(),
+        )
+        assertEquals("aes-128-gcm", vmess["security"]!!.jsonPrimitive.content)
+        assertEquals(2, vmess["alter_id"]!!.jsonPrimitive.content.toInt())
+        assertEquals(true, vmess["global_padding"]!!.jsonPrimitive.content.toBoolean())
+
+        val tls = outbound(
+            compiler.compile(
+                profile.copy(
+                    alpn = listOf("h2"),
+                    tlsExtras = TlsExtras(
+                        maxVersion = "1.3",
+                        cipherSuites = listOf("TLS_AES_128_GCM_SHA256"),
+                        curvePreferences = listOf("X25519"),
+                        echConfig = listOf("example-ech"),
+                    ),
+                ),
+                policy,
+            ).getOrThrow(),
+        )["tls"]!!.jsonObject
+        assertEquals("h2", tls["alpn"]!!.jsonArray.first().jsonPrimitive.content)
+        assertEquals("1.3", tls["max_version"]!!.jsonPrimitive.content)
+        assertEquals("TLS_AES_128_GCM_SHA256", tls["cipher_suites"]!!.jsonArray.first().jsonPrimitive.content)
+        assertEquals("X25519", tls["curve_preferences"]!!.jsonArray.first().jsonPrimitive.content)
+        assertEquals("example-ech", tls["ech"]!!.jsonObject["config"]!!.jsonArray.first().jsonPrimitive.content)
+
+        val ws = outbound(
+            compiler.compile(
+                profile.copy(
+                    type = VlessTransport.WS,
+                    wsPath = "/ws",
+                    transportExtras = TransportExtras(wsEarlyData = 256, wsEarlyDataHeader = "Early-Data"),
+                ),
+                policy,
+            ).getOrThrow(),
+        )["transport"]!!.jsonObject
+        assertEquals(256, ws["max_early_data"]!!.jsonPrimitive.content.toInt())
+        assertEquals("Early-Data", ws["early_data_header_name"]!!.jsonPrimitive.content)
+    }
+
+    private fun outbound(json: String) =
+        Json.parseToJsonElement(json).jsonObject["outbounds"]!!.jsonArray.first().jsonObject
 }

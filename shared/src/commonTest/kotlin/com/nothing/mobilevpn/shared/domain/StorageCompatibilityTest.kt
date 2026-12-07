@@ -5,6 +5,8 @@ import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /**
  * Профили и политика хранятся как JSON. Переход String → enum не должен менять формат
@@ -25,7 +27,23 @@ class StorageCompatibilityTest {
 
         assertEquals(VlessTransport.WS, profile.type)
         assertEquals(VlessSecurity.REALITY, profile.security)
-        assertEquals(VlessEncryption.NONE, profile.encryption)
+        assertEquals("none", profile.encryption)
+    }
+
+    @Test
+    fun legacyProfile_keepsStoredIdAndDefaultsNewFields() {
+        val legacy = """[{"id":"kept-id","name":"n","uuid":"","host":"h","port":443,"extraQuery":{"mode":"gun"}}]"""
+
+        val profile = json.decodeFromString(ListSerializer(VlessProfile.serializer()), legacy).single()
+
+        assertEquals("kept-id", profile.id)
+        assertEquals(ProxyProtocol.VLESS, profile.protocol)
+        assertEquals(mapOf("mode" to "gun"), profile.extraQuery)
+        assertNull(profile.sourceLink)
+        assertTrue(profile.retained.isEmpty())
+        assertNull(profile.xhttpExtra)
+        assertNull(profile.multiplex)
+        assertEquals(VlessTransport.TCP, profile.type)
     }
 
     @Test
@@ -45,7 +63,7 @@ class StorageCompatibilityTest {
         // Старая форма позволяла сохранить security свободным текстом; компилятор тогда
         // собирал всё, кроме none/reality, как TLS. Прочитать список целиком важнее строгости.
         val legacy = """[
-            {"id":"a","name":"n","uuid":"","host":"h","port":1,"type":"kcp","security":"xtls"},
+            {"id":"a","name":"n","uuid":"","host":"h","port":1,"type":"foo","security":"xtls"},
             {"id":"b","name":"n","uuid":"","host":"h","port":1,"type":" WS ","security":"Reality "}
         ]"""
 

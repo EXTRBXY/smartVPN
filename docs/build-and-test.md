@@ -6,21 +6,21 @@
 - Для iOS-таргетов `shared` нужен macOS; на Windows они пропускаются (`kotlin.native.ignoreDisabledTargets=true`).
 
 ## Версии и параметры (`gradle.properties`, `build.gradle.kts`)
-AGP 9.2.1 · Kotlin 2.2.10 (+compose и serialization плагины) · compileSdk 37 · targetSdk 35 · minSdk 26 (в `gradle.properties`) · JVM 17 · `org.gradle.jvmargs=-Xmx3g` · `versionCode`/`versionName` — в `androidApp/build.gradle.kts` (сейчас 1.0.2 / 6). Публикация подписанного APK — [release.md](release.md).
+AGP 9.2.1 · Kotlin 2.2.10 (+compose и serialization плагины) · compileSdk 37 · targetSdk 35 · minSdk 26 (в `gradle.properties`) · JVM 17 · `org.gradle.jvmargs=-Xmx3g` · `versionCode`/`versionName` — в `androidApp/build.gradle.kts` (сейчас 1.0.3 / 7). Публикация подписанного APK — [release.md](release.md).
 
 ## Команды
 
 ```powershell
 .\gradlew.bat :androidApp:assembleDebug                 # debug APK
 .\gradlew.bat :androidApp:assembleLocalRelease          # или :androidApp:nonDebugApk — R8, подпись debug-ключом
-.\gradlew.bat :shared:testAndroidHostTest               # unit-тесты shared (JVM)
+.\gradlew.bat :shared:testAndroidHostTest               # unit-тесты shared (JVM); при наличии go и ../_deps/sing-box ещё гоняет `go run -tags with_utls,with_quic,with_gvisor ./cmd/sing-box check -c`
 .\gradlew.bat :shared:check                             # как в CI
 .\gradlew.bat :androidApp:testDebugUnitTest             # unit-тесты Android-модуля
 .\gradlew.bat :androidApp:lintDebug
 .\gradlew.bat :androidApp:connectedDebugAndroidTest     # инструментальные, нужен девайс/эмулятор
 ```
 
-Скрипты-обёртки: `build-debug-apk.bat`, `build-release-apk.bat` (корень). Выходные APK: `androidApp/build/outputs/apk/debug/androidApp-debug.apk`, `.../localRelease/`.
+Скрипты-обёртки: `build-debug-apk.bat`, `build-release-apk.bat` (корень). Если `ANDROID_HOME` не задан, скрипт берёт `%LOCALAPPDATA%\Android\Sdk`. Выходные APK: `androidApp/build/outputs/apk/debug/androidApp-debug.apk` (пакет `com.nothing.mobilecore.debug`, рядом с релизом), `.../localRelease/` (тот же пакет, что и release).
 
 ## Release-подпись
 Переменные окружения: `RELEASE_STORE_FILE`, `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`. Если заданы все четыре — создаётся `signingConfigs.release`; иначе `release` собирается неподписанным. Keystore в репозиторий не коммитить (`.gitignore`: `*.jks`, `*.keystore`).

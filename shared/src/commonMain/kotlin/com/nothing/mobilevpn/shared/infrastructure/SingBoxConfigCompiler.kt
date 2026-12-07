@@ -1,11 +1,19 @@
 package com.nothing.mobilecore.shared.infrastructure
 
+import com.nothing.mobilecore.shared.domain.MultiplexOptions
+import com.nothing.mobilecore.shared.domain.ProfilePolicy
+import com.nothing.mobilecore.shared.domain.ProxyProtocol
+import com.nothing.mobilecore.shared.domain.TlsExtras
+import com.nothing.mobilecore.shared.domain.TransportExtras
+import com.nothing.mobilecore.shared.domain.VlessEncryption
 import com.nothing.mobilecore.shared.domain.VlessSecurity
 import com.nothing.mobilecore.shared.domain.VlessTransport
+import com.nothing.mobilecore.shared.domain.XhttpDownload
 import com.nothing.mobilecore.shared.domain.XhttpExtra
 import com.nothing.mobilecore.shared.domain.XhttpPolicy
 import com.nothing.mobilecore.shared.domain.XhttpXmux
 import com.nothing.mobilecore.shared.domain.VpnError
+import com.nothing.mobilecore.shared.domain.isEffective
 import com.nothing.mobilecore.shared.domain.ensure
 import com.nothing.mobilecore.shared.domain.vpnFail
 import com.nothing.mobilecore.shared.application.SingBoxConfigCompilerPort
@@ -28,6 +36,7 @@ class SingBoxConfigCompiler : SingBoxConfigCompilerPort {
     private val format = Json { prettyPrint = false }
 
     override fun compile(profile: VlessProfile, policy: TunnelPolicy): Result<String> = runCatching {
+        ProfilePolicy.requireValid(profile)
         val json = buildJsonObject {
             put("log", buildJsonObject { put("level", JsonPrimitive(policy.singBoxLogLevel.wire)) })
             buildDns(policy)?.let { put("dns", it) }
@@ -51,7 +60,7 @@ class SingBoxConfigCompiler : SingBoxConfigCompilerPort {
         }
 
     private fun buildOutbounds(profile: VlessProfile): JsonArray = buildJsonArray {
-        add(buildVlessOutbound(profile))
+        add(buildProxyOutbound(profile))
         add(buildJsonObject {
             // Expose the proxy as a group so libbox can URL-test the real outbound dialer.
             put("type", JsonPrimitive("selector"))
@@ -67,18 +76,59 @@ class SingBoxConfigCompiler : SingBoxConfigCompilerPort {
         // если понадобится, делается правилом route с "action": "reject".
     }
 
-    private fun buildVlessOutbound(profile: VlessProfile): JsonObject = buildJsonObject {
-        ensure(profile.uuid.isNotBlank()) { VpnError.ProfileSecretUnavailable }
-        put("type", JsonPrimitive("vless"))
+    private fun buildProxyOutbound(profile: VlessProfile): JsonObject = buildJsonObject {
         put("tag", JsonPrimitive("proxy-node"))
         put("server", JsonPrimitive(profile.host))
         put("server_port", JsonPrimitive(profile.port))
-        put("uuid", JsonPrimitive(profile.uuid))
-        if (profile.type != VlessTransport.XHTTP) {
-            profile.flow?.let { put("flow", JsonPrimitive(it)) }
+        putDialer(profile)
+        when (profile.protocol) {
+            ProxyProtocol.VLESS -> {
+                put("type", JsonPrimitive("vless"))
+                ensure(profile.uuid.isNotBlank()) { VpnError.ProfileSecretUnavailable }
+                put("uuid", JsonPrimitive(profile.uuid))
+                if (profile.encryption.isNotBlank() && !profile.encryption.equals(VlessEncryption.NONE.wire, true)) {
+                    put("encryption", JsonPrimitive(profile.encryption))
+                }
+                if (profile.type == VlessTransport.TCP && profile.multiplex?.enabled != true) {
+                    profile.flow?.let { put("flow", JsonPrimitive(it)) }
+                }
+            }
+            ProxyProtocol.VMESS -> {
+                put("type", JsonPrimitive("vmess"))
+                ensure(profile.uuid.isNotBlank()) { VpnError.ProfileSecretUnavailable }
+                put("uuid", JsonPrimitive(profile.uuid))
+                put("security", JsonPrimitive(profile.vmessSecurity))
+                if (profile.alterId != 0) put("alter_id", JsonPrimitive(profile.alterId))
+                if (profile.globalPadding) put("global_padding", JsonPrimitive(true))
+                if (profile.authenticatedLength) put("authenticated_length", JsonPrimitive(true))
+            }
+            ProxyProtocol.TROJAN -> {
+                put("type", JsonPrimitive("trojan"))
+                put("password", JsonPrimitive(profile.password ?: vpnFail(VpnError.ProfileSecretUnavailable)))
+            }
+            ProxyProtocol.SHADOWSOCKS -> {
+                put("type", JsonPrimitive("shadowsocks"))
+                put("method", JsonPrimitive(profile.ssMethod ?: vpnFail(VpnError.ProfileSecretUnavailable)))
+                put("password", JsonPrimitive(profile.password ?: vpnFail(VpnError.ProfileSecretUnavailable)))
+                profile.plugin?.let { put("plugin", JsonPrimitive(it)) }
+                profile.pluginOptions?.let { put("plugin_opts", JsonPrimitive(it)) }
+                if (profile.udpOverTcp) put("udp_over_tcp", buildJsonObject { put("enabled", JsonPrimitive(true)) })
+            }
         }
-        buildTls(profile)?.let { put("tls", it) }
-        buildTransport(profile)?.let { put("transport", it) }
+        if (profile.protocol != ProxyProtocol.SHADOWSOCKS) {
+            profile.packetEncoding?.let { put("packet_encoding", JsonPrimitive(it)) }
+            if (profile.network.isNotEmpty()) {
+                put("network", buildJsonArray { profile.network.forEach { add(JsonPrimitive(it)) } })
+            }
+            buildTls(profile)?.let { put("tls", it) }
+            buildTransport(profile)?.let { put("transport", it) }
+        }
+        profile.multiplex?.takeIf { it.isEffective() }?.let { put("multiplex", it.toJson()) }
+    }
+
+    private fun JsonObjectBuilder.putDialer(profile: VlessProfile) {
+        if (profile.tcpFastOpen) put("tcp_fast_open", JsonPrimitive(true))
+        profile.connectTimeout?.let { put("connect_timeout", JsonPrimitive(it)) }
     }
 
     private fun buildTls(profile: VlessProfile): JsonObject? {
@@ -90,42 +140,120 @@ class SingBoxConfigCompiler : SingBoxConfigCompilerPort {
             if (profile.alpn.isNotEmpty()) {
                 put("alpn", buildJsonArray { profile.alpn.forEach { add(JsonPrimitive(it)) } })
             }
-            profile.fingerprint?.let { fp ->
-                put("utls", buildJsonObject {
-                    put("enabled", JsonPrimitive(true))
-                    put("fingerprint", JsonPrimitive(fp))
-                })
-            }
+            putUtls(profile.security, profile.fingerprint)
+            putTlsExtras(profile.tlsExtras)
             if (profile.security == VlessSecurity.REALITY) {
-                val publicKey = profile.realityPublicKey?.takeIf { it.isNotBlank() }
-                    ?: vpnFail(VpnError.ProfileRealityIncomplete)
-                val shortId = profile.realityShortId?.takeIf { it.isNotBlank() }
-                    ?: vpnFail(VpnError.ProfileRealityIncomplete)
-                put("reality", buildJsonObject {
-                    put("enabled", JsonPrimitive(true))
-                    put("public_key", JsonPrimitive(publicKey))
-                    put("short_id", JsonPrimitive(shortId))
-                })
+                putReality(profile.realityPublicKey, profile.realityShortId, profile.tlsExtras.realityMlkem)
             }
         }
     }
 
-    private fun buildTransport(profile: VlessProfile): JsonObject? =
-        when (profile.type) {
+    private fun JsonObjectBuilder.putUtls(security: VlessSecurity, fingerprint: String?) {
+        val name = fingerprint?.takeIf { it.isNotBlank() }
+        if (security != VlessSecurity.REALITY && name == null) return
+        put("utls", buildJsonObject {
+            put("enabled", JsonPrimitive(true))
+            name?.let { put("fingerprint", JsonPrimitive(it)) }
+        })
+    }
+
+    private fun JsonObjectBuilder.putReality(publicKey: String?, shortId: String?, mlkem: Boolean) {
+        val key = publicKey?.takeIf { it.isNotBlank() } ?: vpnFail(VpnError.ProfileRealityIncomplete)
+        put("reality", buildJsonObject {
+            put("enabled", JsonPrimitive(true))
+            put("public_key", JsonPrimitive(key))
+            shortId?.takeIf { it.isNotBlank() }?.let { put("short_id", JsonPrimitive(it)) }
+            if (mlkem) put("support_x25519mlkem768", JsonPrimitive(true))
+        })
+    }
+
+    private fun JsonObjectBuilder.putTlsExtras(extras: TlsExtras) {
+        if (extras.insecure) put("insecure", JsonPrimitive(true))
+        if (extras.disableSni) put("disable_sni", JsonPrimitive(true))
+        extras.minVersion?.let { put("min_version", JsonPrimitive(it)) }
+        extras.maxVersion?.let { put("max_version", JsonPrimitive(it)) }
+        if (extras.cipherSuites.isNotEmpty()) put("cipher_suites", jsonStringArray(extras.cipherSuites))
+        if (extras.curvePreferences.isNotEmpty()) put("curve_preferences", jsonStringArray(extras.curvePreferences))
+        if (extras.certificate.isNotEmpty()) put("certificate", jsonStringArray(extras.certificate))
+        extras.certificatePath?.let { put("certificate_path", JsonPrimitive(it)) }
+        if (extras.certificatePins.isNotEmpty()) put("certificate_public_key_sha256", jsonStringArray(extras.certificatePins))
+        if (extras.clientCertificate.isNotEmpty()) put("client_certificate", jsonStringArray(extras.clientCertificate))
+        extras.clientCertificatePath?.let { put("client_certificate_path", JsonPrimitive(it)) }
+        if (extras.clientKey.isNotEmpty()) put("client_key", jsonStringArray(extras.clientKey))
+        extras.clientKeyPath?.let { put("client_key_path", JsonPrimitive(it)) }
+        if (extras.fragment) put("fragment", JsonPrimitive(true))
+        extras.fragmentFallbackDelay?.let { put("fragment_fallback_delay", JsonPrimitive(it)) }
+        if (extras.recordFragment) put("record_fragment", JsonPrimitive(true))
+        extras.spoof?.let { put("spoof", JsonPrimitive(it)) }
+        extras.spoofMethod?.let { put("spoof_method", JsonPrimitive(it)) }
+        extras.handshakeTimeout?.let { put("handshake_timeout", JsonPrimitive(it)) }
+        if (extras.echConfig.isNotEmpty() || !extras.echConfigPath.isNullOrBlank() || !extras.echQueryServerName.isNullOrBlank()) {
+            put("ech", buildJsonObject {
+                put("enabled", JsonPrimitive(true))
+                if (extras.echConfig.isNotEmpty()) put("config", jsonStringArray(extras.echConfig))
+                extras.echConfigPath?.let { put("config_path", JsonPrimitive(it)) }
+                extras.echQueryServerName?.let { put("query_server_name", JsonPrimitive(it)) }
+            })
+        }
+    }
+
+    private fun jsonStringArray(values: List<String>) = buildJsonArray { values.forEach { add(JsonPrimitive(it)) } }
+
+    private fun buildTransport(profile: VlessProfile): JsonObject? {
+        val extras = profile.transportExtras
+        return when (profile.type) {
             VlessTransport.TCP -> null
-            VlessTransport.WS -> buildJsonObject {
-                put("type", JsonPrimitive("ws"))
+            VlessTransport.WS -> wsTransport("ws", profile.wsPath, profile.wsHost, extras)
+            VlessTransport.HTTPUPGRADE -> wsTransport("httpupgrade", profile.wsPath, profile.wsHost, extras)
+            VlessTransport.HTTP -> buildJsonObject {
+                put("type", JsonPrimitive("http"))
+                val hosts = extras.httpHosts.ifEmpty { listOfNotNull(profile.wsHost) }
+                if (hosts.isNotEmpty()) put("host", jsonStringArray(hosts))
                 put("path", JsonPrimitive(profile.wsPath ?: "/"))
-                profile.wsHost?.let { host ->
-                    put("headers", buildJsonObject { put("Host", JsonPrimitive(host)) })
+                extras.httpMethod?.let { put("method", JsonPrimitive(it)) }
+                if (extras.httpHeaders.isNotEmpty()) {
+                    put("headers", buildJsonObject { extras.httpHeaders.forEach { (name, value) -> put(name, JsonPrimitive(value)) } })
                 }
+                extras.idleTimeout?.let { put("idle_timeout", JsonPrimitive(it)) }
+                extras.pingTimeout?.let { put("ping_timeout", JsonPrimitive(it)) }
             }
             VlessTransport.GRPC -> buildJsonObject {
                 put("type", JsonPrimitive("grpc"))
                 put("service_name", JsonPrimitive(profile.grpcServiceName ?: "default"))
+                extras.idleTimeout?.let { put("idle_timeout", JsonPrimitive(it)) }
+                extras.pingTimeout?.let { put("ping_timeout", JsonPrimitive(it)) }
+                if (extras.grpcPermitWithoutStream) put("permit_without_stream", JsonPrimitive(true))
+            }
+            VlessTransport.QUIC -> buildJsonObject { put("type", JsonPrimitive("quic")) }
+            VlessTransport.KCP -> buildJsonObject {
+                put("type", JsonPrimitive("mkcp"))
+                extras.kcpMtu?.let { put("mtu", JsonPrimitive(it)) }
+                extras.kcpTti?.let { put("tti", JsonPrimitive(it)) }
+                extras.kcpUplink?.let { put("uplink_capacity", JsonPrimitive(it)) }
+                extras.kcpDownlink?.let { put("downlink_capacity", JsonPrimitive(it)) }
+                if (extras.kcpCongestion) put("congestion", JsonPrimitive(true))
+                extras.kcpReadBuffer?.let { put("read_buffer_size", JsonPrimitive(it)) }
+                extras.kcpWriteBuffer?.let { put("write_buffer_size", JsonPrimitive(it)) }
+                extras.kcpHeader?.let { put("header_type", JsonPrimitive(it)) }
+                extras.kcpSeed?.let { put("seed", JsonPrimitive(it)) }
             }
             VlessTransport.XHTTP -> buildXhttpTransport(profile)
         }
+    }
+
+    private fun wsTransport(type: String, path: String?, host: String?, extras: TransportExtras): JsonObject = buildJsonObject {
+        put("type", JsonPrimitive(type))
+        put("path", JsonPrimitive(path ?: "/"))
+        val headers = buildMap {
+            host?.let { put("Host", it) }
+            if (type == "ws") putAll(extras.httpHeaders)
+        }
+        if (headers.isNotEmpty()) put("headers", buildJsonObject { headers.forEach { (name, value) -> put(name, JsonPrimitive(value)) } })
+        if (type == "ws") {
+            extras.wsEarlyData?.let { put("max_early_data", JsonPrimitive(it)) }
+            extras.wsEarlyDataHeader?.let { put("early_data_header_name", JsonPrimitive(it)) }
+        }
+    }
 
     private fun buildXhttpTransport(profile: VlessProfile): JsonObject {
         XhttpPolicy.requireValid(profile)
@@ -160,7 +288,46 @@ class SingBoxConfigCompiler : SingBoxConfigCompilerPort {
         extra.noGRPCHeader?.let { put("no_grpc_header", JsonPrimitive(it)) }
         extra.scMaxEachPostBytes?.let { put("sc_max_each_post_bytes", JsonPrimitive(it)) }
         extra.scMinPostsIntervalMs?.let { put("sc_min_posts_interval_ms", JsonPrimitive(it)) }
-        extra.xmux?.let { put("xmux", it.toSingBoxJson()) }
+        extra.sessionIdTable?.let { put("session_id_table", JsonPrimitive(it)) }
+        extra.sessionIdLength?.let { put("session_id_length", JsonPrimitive(it)) }
+        extra.congestionController?.let { put("congestion_controller", JsonPrimitive(it)) }
+        extra.cwnd?.let { put("cwnd", JsonPrimitive(it)) }
+        extra.xmux?.takeIf { it != XhttpXmux() }?.let { put("xmux", it.toSingBoxJson()) }
+        extra.download?.let { put("download", it.toJson()) }
+    }
+
+    private fun XhttpDownload.toJson(): JsonObject = buildJsonObject {
+        server?.let { put("server", JsonPrimitive(it)) }
+        serverPort?.let { put("server_port", JsonPrimitive(it)) }
+        detour?.let { put("detour", JsonPrimitive(it)) }
+        if (security != VlessSecurity.NONE) {
+            put("tls", buildJsonObject {
+                put("enabled", JsonPrimitive(true))
+                put("server_name", JsonPrimitive(sni ?: server ?: ""))
+                if (alpn.isNotEmpty()) put("alpn", jsonStringArray(alpn))
+                if (insecure) put("insecure", JsonPrimitive(true))
+                putUtls(security, fingerprint)
+                if (security == VlessSecurity.REALITY) putReality(realityPublicKey, realityShortId, realityMlkem)
+            })
+        }
+        put("x_padding_bytes", JsonPrimitive(stream?.xPaddingBytes ?: XhttpPolicy.DEFAULT_PADDING))
+        stream?.let { putXhttpExtra(it.copy(download = null)) }
+    }
+
+    private fun MultiplexOptions.toJson(): JsonObject = buildJsonObject {
+        put("enabled", JsonPrimitive(enabled))
+        protocol?.let { put("protocol", JsonPrimitive(it)) }
+        maxConnections?.let { put("max_connections", JsonPrimitive(it)) }
+        minStreams?.let { put("min_streams", JsonPrimitive(it)) }
+        maxStreams?.let { put("max_streams", JsonPrimitive(it)) }
+        if (padding) put("padding", JsonPrimitive(true))
+        if (brutalEnabled || brutalUpMbps != null || brutalDownMbps != null) {
+            put("brutal", buildJsonObject {
+                put("enabled", JsonPrimitive(brutalEnabled))
+                brutalUpMbps?.let { put("up_mbps", JsonPrimitive(it)) }
+                brutalDownMbps?.let { put("down_mbps", JsonPrimitive(it)) }
+            })
+        }
     }
 
     private fun XhttpXmux.toSingBoxJson(): JsonObject = buildJsonObject {

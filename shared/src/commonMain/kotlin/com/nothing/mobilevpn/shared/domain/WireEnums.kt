@@ -36,19 +36,43 @@ fun <T : WireValue> fromWire(values: List<T>, raw: String?): T? {
     return values.firstOrNull { it.wire == normalized }
 }
 
-/** Транспорт VLESS. Раньше неизвестный тип компилировался как TCP — это и есть fallback. */
+/** Транспорт VLESS/VMess/Trojan. Раньше неизвестный тип компилировался как TCP — это и есть fallback. */
 @Serializable(with = VlessTransport.Serializer::class)
 enum class VlessTransport(override val wire: String) : WireValue {
     TCP("tcp"),
     WS("ws"),
+    HTTP("http"),
     GRPC("grpc"),
+    HTTPUPGRADE("httpupgrade"),
+    QUIC("quic"),
     XHTTP("xhttp"),
+    /** В ссылке Xray тип `kcp`, в JSON форка — `mkcp`. */
+    KCP("kcp"),
     ;
 
     object Serializer : LenientWireSerializer<VlessTransport>("VlessTransport", VlessTransport.entries, TCP)
 
+    /** Path ссылки пишется в `wsPath` (ws, http, httpupgrade). */
+    fun ownsPath(): Boolean = this == WS || this == HTTP || this == HTTPUPGRADE
+
+    /** Host ссылки пишется в `wsHost`. У http хост живёт в `httpHosts`. */
+    fun ownsHost(): Boolean = this == WS || this == HTTPUPGRADE
+
     companion object {
         fun parse(raw: String?): VlessTransport? = fromWire(VlessTransport.entries, raw)
+
+        /** Алиасы ссылки Xray. В хранилище и JSON остаётся [wire]. */
+        fun fromLink(raw: String?): VlessTransport? {
+            val folded = raw?.trim()?.lowercase().orEmpty()
+            if (folded.isEmpty()) return TCP
+            val wire = when (folded) {
+                "splithttp" -> XHTTP.wire
+                "h2" -> HTTP.wire
+                "mkcp" -> KCP.wire
+                else -> folded
+            }
+            return parse(wire)
+        }
     }
 }
 
@@ -67,7 +91,10 @@ enum class VlessSecurity(override val wire: String) : WireValue {
     }
 }
 
-/** Шифрование VLESS: поддерживается только «none». */
+/**
+ * Исторический enum «none». Поле профиля теперь строка: ядро принимает ещё
+ * `mlkem768x25519plus…`. Enum оставлен, чтобы старые упоминания wire-строки не расползались.
+ */
 @Serializable(with = VlessEncryption.Serializer::class)
 enum class VlessEncryption(override val wire: String) : WireValue {
     NONE("none"),
@@ -78,6 +105,33 @@ enum class VlessEncryption(override val wire: String) : WireValue {
     companion object {
         fun parse(raw: String?): VlessEncryption? = fromWire(VlessEncryption.entries, raw)
     }
+}
+
+/** Протокол исходящего. Старые профили без поля читаются как VLESS. */
+@Serializable(with = ProxyProtocol.Serializer::class)
+enum class ProxyProtocol(override val wire: String) : WireValue {
+    VLESS("vless"),
+    VMESS("vmess"),
+    TROJAN("trojan"),
+    SHADOWSOCKS("shadowsocks"),
+    ;
+
+    object Serializer : LenientWireSerializer<ProxyProtocol>("ProxyProtocol", ProxyProtocol.entries, VLESS)
+
+    companion object {
+        fun parse(raw: String?): ProxyProtocol? = fromWire(ProxyProtocol.entries, raw)
+    }
+}
+
+/** Почему параметр ссылки не попал в JSON ядра. */
+@Serializable(with = RetainedReason.Serializer::class)
+enum class RetainedReason(override val wire: String) : WireValue {
+    UNKNOWN("unknown"),
+    SERVER_ONLY("server_only"),
+    NOT_IN_CORE("not_in_core"),
+    ;
+
+    object Serializer : LenientWireSerializer<RetainedReason>("RetainedReason", RetainedReason.entries, UNKNOWN)
 }
 
 /** Режим XHTTP. Неизвестное значение в хранилище читается как auto. */

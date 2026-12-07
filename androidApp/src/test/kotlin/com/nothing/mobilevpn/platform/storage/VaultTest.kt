@@ -9,8 +9,12 @@ import com.nothing.mobilecore.platform.StoredUpdateCheck
 import com.nothing.mobilecore.shared.domain.AppRelease
 import com.nothing.mobilecore.shared.domain.RoutingMode
 import com.nothing.mobilecore.shared.domain.TunnelPolicy
+import com.nothing.mobilecore.shared.domain.ProxyProtocol
 import com.nothing.mobilecore.shared.domain.VlessProfile
 import com.nothing.mobilecore.shared.domain.VlessSecurity
+import com.nothing.mobilecore.shared.domain.VlessTransport
+import com.nothing.mobilecore.shared.domain.XhttpMode
+import com.nothing.mobilecore.shared.domain.XhttpXmux
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -210,6 +214,48 @@ class VaultTest {
         assertEquals(BootstrapOutcome.VAULT_UNREADABLE_QUARANTINED, outcome)
         assertTrue(vault.profiles.isEmpty())
         assertEquals(1, tmp.root.resolve("vault").listFiles()!!.count { it.name.startsWith("state.bin.corrupt-") })
+    }
+
+    @Test
+    fun vault_readsLegacyProfileThroughCipher() = runBlocking {
+        val legacy = """
+            {"schemaVersion":1,"profiles":[{"id":"kept-id","name":"old","uuid":"12345678-1234-4123-8123-123456789abc","host":"example.com","port":443,"realityPublicKey":"pbk","extraQuery":{"mode":"gun"}}],"activeProfileId":"kept-id"}
+        """.trimIndent()
+        vaultFile().write(legacy.encodeToByteArray())
+
+        val (loaded, outcome) = VaultBootstrap(vaultFile(), FakeLegacy(null)).load()
+
+        assertEquals(BootstrapOutcome.LOADED, outcome)
+        val store = VaultStore(vaultFile()).apply { initialize(loaded) }
+        val restored = ProfileRepositoryAndroid(store).listProfiles().single()
+        assertEquals("kept-id", restored.id)
+        assertEquals("pbk", restored.realityPublicKey)
+        assertEquals(mapOf("mode" to "gun"), restored.extraQuery)
+        assertEquals(ProxyProtocol.VLESS, restored.protocol)
+        assertNull(restored.xhttpExtra)
+        assertNull(restored.sourceLink)
+    }
+
+    @Test
+    fun vault_readsXhttpProfileThroughCipher() = runBlocking {
+        val stored = """
+            {"schemaVersion":3,"profiles":[{"id":"xhttp-id","name":"x","uuid":"12345678-1234-4123-8123-123456789abc","host":"example.com","port":443,"type":"xhttp","xhttpMode":"packet-up","xhttpPath":"/xhttp","xhttpExtra":{"xPaddingBytes":"100-200","xmux":{"maxConnections":"3","hMaxRequestTimes":"600-900","hKeepAlivePeriod":15},"download":{"server":"dl.example","serverPort":8443,"security":"tls"}}}],"activeProfileId":"xhttp-id"}
+        """.trimIndent()
+        vaultFile().write(stored.encodeToByteArray())
+
+        val (loaded, outcome) = VaultBootstrap(vaultFile(), FakeLegacy(null)).load()
+
+        assertEquals(BootstrapOutcome.LOADED, outcome)
+        val store = VaultStore(vaultFile()).apply { initialize(loaded) }
+        val restored = ProfileRepositoryAndroid(store).listProfiles().single()
+        assertEquals("xhttp-id", restored.id)
+        assertEquals(VlessTransport.XHTTP, restored.type)
+        assertEquals(XhttpMode.PACKET_UP, restored.xhttpMode)
+        assertEquals("100-200", restored.xhttpExtra?.xPaddingBytes)
+        assertEquals(XhttpXmux(maxConnections = "3", hMaxRequestTimes = "600-900", hKeepAlivePeriod = 15), restored.xhttpExtra?.xmux)
+        assertEquals("dl.example", restored.xhttpExtra?.download?.server)
+        assertEquals(8443, restored.xhttpExtra?.download?.serverPort)
+        assertEquals(VlessSecurity.TLS, restored.xhttpExtra?.download?.security)
     }
 
     @Test

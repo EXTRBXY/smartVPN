@@ -19,13 +19,13 @@
 `address: [tunIpv4Cidr]`, `mtu`, `auto_route: true`, `strict_route: true`, `stack: tunStack`. На Android `auto_route` приводит к тому, что libbox передаёт маршруты, DNS и фильтры приложений в `TunOptions`, а `NothingVpnService.openTun` применяет их к `VpnService.Builder`. Фильтрация по приложениям задаётся не в JSON, а через `OverrideOptions.includePackage/excludePackage` при `startOrReloadService`.
 
 ### outbounds
-- `proxy-node` — `vless`: `server`, `server_port`, `uuid`, опционально `flow`; блоки `tls` и `transport` по профилю.
+- `proxy-node` — `vless`, `vmess`, `trojan` или `shadowsocks` по `protocol`. У VLESS опционально `flow` (только TCP и только если mux выключен) и `encryption`, если это не `none`. Shadowsocks не получает `tls` и `transport`.
 - `proxy` — `selector` с единственным `proxy-node` (нужен, чтобы `urlTest("proxy")` из `LibboxProxyProbe` тестировал настоящий исходящий канал).
 - `direct`. Устаревший special outbound `block` (удалён в 1.13) не генерируется — блокировка при необходимости делается правилом с `"action": "reject"`; проверяет `compile_hasNoLegacySpecialOutbounds`.
 
-**TLS** (`security != none`): `enabled`, `server_name = sni ?: host`, `alpn`, `utls{enabled, fingerprint}` при `fp`, при `security=reality` — `reality{enabled, public_key, short_id}` (обязательны, иначе ошибки `reality_public_key_missing` / `reality_short_id_missing`).
+**TLS** (`security != none`): `enabled`, `server_name = sni ?: host`, `alpn`, поля `tlsExtras`. `utls.enabled` пишется для Reality всегда, даже без `fp`; имя отпечатка пишется только если оно задано (ядро само берёт chrome). `reality.public_key` обязателен, `short_id` — только если не пуст. ECH вместе с Reality и spoof вместе с Reality отвергаются до записи JSON.
 
-**Transport**: `tcp` → нет блока; `ws` → `{type: ws, path, headers.Host}`; `grpc` → `{type: grpc, service_name}`; `xhttp` → блок ниже.
+**Transport**: `tcp` → нет блока; `ws` и `httpupgrade` → path и Host; `http` → host/path/method; `grpc` → `service_name`; `quic` → `{type: quic}`; `kcp` → `{type: mkcp}` только с заданными полями; `xhttp` → блок ниже. `multiplex` пишется, если блок включён или в нём есть поля.
 
 **XHTTP** (`type=xhttp`, в ссылке синоним `splithttp`). Это не второй движок: тот же outbound `vless`, другой `transport`. `flow` в конфиг не пишется (Vision только для TCP). Поля:
 
@@ -36,7 +36,7 @@
 | `mode` (`auto` / `packet-up` / `stream-up` / `stream-one`) | `transport.mode` |
 | `extra` (типизированный `XhttpExtra`, не сырой JSON) | snake_case того же блока: `x_padding_bytes`, `headers`, `xmux.max_concurrency` и остальные клиентские поля |
 
-`x_padding_bytes` пишется всегда: из профиля или `100-1000`. Ядра с XHTTP отвергают нулевой padding. `downloadSettings` и неизвестные ключи `extra` ссылка не проходит (`xhttp_invalid`). Серверные ключи (`noSSEHeader`, `scMaxBufferedPosts`, …) при импорте отбрасываются.
+`x_padding_bytes` пишется всегда: из профиля или `100-1000`. Явный ноль отвергается до ядра. Пустой `xmux` в JSON не пишется. `download` пишется, если в нём заполнено хотя бы одно поле: пустой объект не сохраняется и проверку не роняет. Заполненный запрещён в `stream-one`; у него тоже есть `x_padding_bytes` (из вложенного потока или `100-1000`), иначе ядро считает padding выключенным. Неизвестные и серверные ключи `extra` остаются в `retained` и в JSON ядра не попадают.
 
 Схема совпадает с `option/v2ray_transport.go` тега `v1.14.3-extended-2.7.3`: `type = xhttp`, `mode`, `path`, `host`, обязательный `x_padding_bytes`, остальные поля extra — по наличию. `xmux` не пишется, пока пользователь его не задал: любое заданное поле отключает остальные значения по умолчанию ядра. `bindInterfaceControl` в этом дереве вызывается только для опции `bind_interface`, которой наши профили не задают; реализация всё равно защищает сокет через `VpnService.protect`, как `autoDetectInterfaceControl`.
 

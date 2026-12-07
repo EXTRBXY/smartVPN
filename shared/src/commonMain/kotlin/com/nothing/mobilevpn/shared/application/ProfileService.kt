@@ -1,16 +1,17 @@
 package com.nothing.mobilecore.shared.application
 
+import com.nothing.mobilecore.shared.domain.ProfilePolicy
+import com.nothing.mobilecore.shared.domain.RetainedParam
+import com.nothing.mobilecore.shared.domain.RetainedReason
 import com.nothing.mobilecore.shared.domain.VlessProfile
 import com.nothing.mobilecore.shared.domain.VlessSecurity
 import com.nothing.mobilecore.shared.domain.VlessTransport
-import com.nothing.mobilecore.shared.domain.VlessUuid
 import com.nothing.mobilecore.shared.domain.XhttpMode
-import com.nothing.mobilecore.shared.domain.XhttpPolicy
+import com.nothing.mobilecore.shared.domain.withoutEmptyDownload
 import com.nothing.mobilecore.shared.domain.VpnError
 import com.nothing.mobilecore.shared.domain.ensure
-import com.nothing.mobilecore.shared.domain.hasCompleteRealityKeys
 import com.nothing.mobilecore.shared.domain.vpnFail
-import com.nothing.mobilecore.shared.infrastructure.VlessLinkParser
+import com.nothing.mobilecore.shared.infrastructure.ShareLinkParser
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -27,13 +28,16 @@ class ProfileService(
     private val isTunnelBusy: () -> Boolean,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) {
-    /** Разбор ссылки vless:// без сохранения. */
-    fun parseLink(link: String): Result<VlessProfile> = runCatching { VlessLinkParser.parse(link.trim()) }
+    /** Разбор ссылки vless/vmess/trojan/ss без сохранения. */
+    fun parseLink(link: String): Result<VlessProfile> = runCatching { ShareLinkParser.parse(link.trim()) }
 
     /** Разбор и сохранение; при [activate] профиль становится активным. */
     suspend fun importLink(link: String, activate: Boolean): Result<VlessProfile> = withContext(dispatcher) {
         runCatching {
-            parseLink(link).getOrThrow().also { profile ->
+            val parsed = parseLink(link).getOrThrow()
+            val normalized = normalize(parsed)
+            ProfilePolicy.requireValid(normalized)
+            normalized.also { profile ->
                 profiles.upsert(profile)
                 if (activate) profiles.setActiveProfileId(profile.id)
             }
@@ -45,7 +49,7 @@ class ProfileService(
             ensure(draft.id == profileId) { VpnError.ProfileIdImmutable }
             ensure(profiles.listProfiles().any { it.id == profileId }) { VpnError.ProfileNotFound }
             val normalized = normalize(draft)
-            validate(normalized)
+            ProfilePolicy.requireValid(normalized)
             profiles.upsert(normalized)
         }
     }
@@ -63,29 +67,37 @@ class ProfileService(
     private fun normalize(profile: VlessProfile): VlessProfile {
         val keepReality = profile.security == VlessSecurity.REALITY
         val xhttp = profile.type == VlessTransport.XHTTP
+        val httpHosts = profile.transportExtras.httpHosts.ifEmpty {
+            if (profile.type == VlessTransport.HTTP) {
+                listOfNotNull(profile.wsHost?.trim()?.takeIf { it.isNotEmpty() })
+            } else {
+                emptyList()
+            }
+        }
+        val retained = if (profile.retained.isEmpty()) {
+            profile.extraQuery.map { (key, value) -> RetainedParam(key, value, RetainedReason.UNKNOWN) }
+        } else {
+            profile.retained
+        }
         return profile.copy(
             name = profile.name.trim(),
             uuid = profile.uuid.trim(),
             host = profile.host.trim(),
-            flow = profile.flow?.trim()?.takeIf { it.isNotEmpty() && !xhttp },
+            encryption = profile.encryption.trim().ifEmpty { "none" },
+            password = profile.password?.trim()?.takeIf { it.isNotEmpty() },
+            flow = profile.flow?.trim()?.takeIf { it.isNotEmpty() && profile.type == VlessTransport.TCP },
             realityPublicKey = profile.realityPublicKey?.trim()?.takeIf { keepReality && it.isNotEmpty() },
             realityShortId = profile.realityShortId?.trim()?.takeIf { keepReality && it.isNotEmpty() },
-            wsPath = profile.wsPath?.trim()?.takeIf { !xhttp && it.isNotEmpty() },
-            wsHost = profile.wsHost?.trim()?.takeIf { !xhttp && it.isNotEmpty() },
-            grpcServiceName = profile.grpcServiceName?.trim()?.takeIf { !xhttp && it.isNotEmpty() },
+            wsPath = profile.wsPath?.trim()?.takeIf { profile.type.ownsPath() && it.isNotEmpty() },
+            wsHost = profile.wsHost?.trim()?.takeIf { profile.type.ownsHost() && it.isNotEmpty() },
+            transportExtras = profile.transportExtras.copy(httpHosts = httpHosts),
+            grpcServiceName = profile.grpcServiceName?.trim()?.takeIf { profile.type == VlessTransport.GRPC && it.isNotEmpty() },
             xhttpPath = profile.xhttpPath?.trim()?.takeIf { xhttp && it.isNotEmpty() },
             xhttpHost = profile.xhttpHost?.trim()?.takeIf { xhttp && it.isNotEmpty() },
             xhttpMode = if (xhttp) profile.xhttpMode else XhttpMode.AUTO,
-            xhttpExtra = if (xhttp) profile.xhttpExtra else null,
+            xhttpExtra = if (xhttp) profile.xhttpExtra?.withoutEmptyDownload() else null,
+            retained = retained,
+            tlsExtras = if (profile.security == VlessSecurity.NONE) profile.tlsExtras.copy(realityMlkem = false) else profile.tlsExtras,
         )
-    }
-
-    private fun validate(profile: VlessProfile) {
-        ensure(profile.name.isNotBlank()) { VpnError.ProfileNameRequired }
-        ensure(profile.host.isNotBlank()) { VpnError.ProfileHostRequired }
-        ensure(profile.port in 1..65535) { VpnError.ProfilePortInvalid }
-        ensure(VlessUuid.isValid(profile.uuid)) { VpnError.ProfileUuidInvalid }
-        ensure(profile.hasCompleteRealityKeys()) { VpnError.ProfileRealityIncomplete }
-        XhttpPolicy.requireValid(profile)
     }
 }

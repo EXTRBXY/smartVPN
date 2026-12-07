@@ -38,5 +38,10 @@ kotlin {
                 implementation(kotlin("test"))
             }
         }
+        val androidHostTest by getting {
+            dependencies {
+                implementation(kotlin("test"))
+            }
+        }
     }
 }

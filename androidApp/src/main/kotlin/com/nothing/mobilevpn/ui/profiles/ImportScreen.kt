@@ -32,6 +32,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.unit.dp
 import com.nothing.mobilecore.R
+import com.nothing.mobilecore.shared.infrastructure.ShareLinkParser
 import com.nothing.mobilecore.ui.UserErrorText
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -46,7 +47,8 @@ internal fun ImportRoute(vm: ImportViewModel, onBack: () -> Unit) {
     val normalizedLink = link.trim()
     val inputError = when {
         normalizedLink.isEmpty() -> resources.getString(R.string.import_hint_empty)
-        !normalizedLink.startsWith("vless://", ignoreCase = true) -> resources.getString(R.string.user_error_only_vless)
+        ShareLinkParser.isDeferred(normalizedLink) -> resources.getString(R.string.user_error_link_scheme_deferred)
+        !ShareLinkParser.isSupported(normalizedLink) -> resources.getString(R.string.user_error_only_vless)
         else -> null
     }
 
@@ -80,7 +82,7 @@ internal fun ImportRoute(vm: ImportViewModel, onBack: () -> Unit) {
                     link = it
                     msg = null
                 },
-                label = { Text("vless://…") },
+                label = { Text(stringResource(R.string.import_hint_empty)) },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
                 isError = inputError != null && normalizedLink.isNotEmpty(),

@@ -19,6 +19,8 @@ enum class VpnError(val code: String) {
     ProfilePortInvalid("profile_port_invalid"),
     ProfileUuidInvalid("profile_uuid_invalid"),
     ProfileRealityIncomplete("profile_reality_incomplete"),
+    ProfileEncryptionInvalid("profile_encryption_invalid"),
+    ProfileOptionsInvalid("profile_options_invalid"),
 
     // Импорт ссылки vless://
     LinkNotVless("link_not_vless"),
@@ -27,6 +29,7 @@ enum class VpnError(val code: String) {
     LinkInvalidHostOrPort("link_invalid_host_or_port"),
     LinkUnsupported("link_unsupported"),
     LinkRealityIncomplete("link_reality_incomplete"),
+    LinkSchemeDeferred("link_scheme_deferred"),
     XhttpInvalid("xhttp_invalid"),
 
     // Политика туннеля
@@ -76,15 +79,63 @@ enum class VpnError(val code: String) {
     }
 }
 
+/**
+ * Поле профиля, к которому относится ошибка проверки.
+ * Нужно, чтобы один и тот же [VpnError] подсвечивал конкретный ввод, а не всю форму.
+ */
+enum class ProfileCheck {
+    Name,
+    Host,
+    Port,
+    Uuid,
+    Password,
+    Encryption,
+    RealityKey,
+    SsMethod,
+    ConnectTimeout,
+    Fingerprint,
+    Mux,
+    KcpHeader,
+    KcpMtu,
+    KcpTti,
+    XhttpMode,
+    XhttpPath,
+    XhttpHost,
+    XhttpPadding,
+    XmuxConcurrency,
+    XmuxConnections,
+    XmuxReuse,
+    XmuxRequests,
+    XmuxReusable,
+    XmuxKeepAlive,
+    DownloadServer,
+    DownloadPort,
+    DownloadSni,
+    DownloadDetour,
+    DownloadFingerprint,
+    DownloadKey,
+    DownloadShortId,
+    DownloadBlocked,
+}
+
 /** Исключение с типизированной ошибкой; `message` равен [VpnError.code]. */
-class VpnException(val error: VpnError, cause: Throwable? = null) : Exception(error.code, cause)
+class VpnException(
+    val error: VpnError,
+    cause: Throwable? = null,
+    val field: ProfileCheck? = null,
+    val fields: Set<ProfileCheck> = field?.let { setOf(it) } ?: emptySet(),
+) : Exception(error.code, cause)
 
 /** Бросает [VpnException] с [error]. */
-fun vpnFail(error: VpnError): Nothing = throw VpnException(error)
+fun vpnFail(
+    error: VpnError,
+    field: ProfileCheck? = null,
+    fields: Set<ProfileCheck> = field?.let { setOf(it) } ?: emptySet(),
+): Nothing = throw VpnException(error, field = field, fields = fields)
 
 /** Бросает [VpnException] с [error], если [condition] ложно. */
-inline fun ensure(condition: Boolean, error: () -> VpnError) {
-    if (!condition) throw VpnException(error())
+inline fun ensure(condition: Boolean, field: ProfileCheck? = null, error: () -> VpnError) {
+    if (!condition) throw VpnException(error(), field = field)
 }
 
 /**

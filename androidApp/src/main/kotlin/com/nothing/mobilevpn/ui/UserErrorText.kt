@@ -26,6 +26,8 @@ object UserErrorText {
         VpnError.ProfilePortInvalid -> R.string.user_error_profile_port_invalid
         VpnError.ProfileUuidInvalid -> R.string.user_error_profile_uuid_invalid
         VpnError.ProfileRealityIncomplete -> R.string.user_error_profile_reality_incomplete
+        VpnError.ProfileEncryptionInvalid -> R.string.user_error_profile_encryption
+        VpnError.ProfileOptionsInvalid -> R.string.user_error_profile_options
 
         VpnError.LinkNotVless -> R.string.user_error_only_vless
         VpnError.LinkInvalid -> R.string.user_error_link_invalid
@@ -33,6 +35,7 @@ object UserErrorText {
         VpnError.LinkInvalidHostOrPort -> R.string.user_error_invalid_host_or_port
         VpnError.LinkUnsupported -> R.string.user_error_link_unsupported
         VpnError.LinkRealityIncomplete -> R.string.user_error_reality_profile
+        VpnError.LinkSchemeDeferred -> R.string.user_error_link_scheme_deferred
         VpnError.XhttpInvalid -> R.string.user_error_xhttp_invalid
 
         VpnError.PerAppRequiresPackages, VpnError.InvalidPackageName, VpnError.TooManyPackages ->

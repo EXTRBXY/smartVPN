@@ -28,6 +28,28 @@ data class XhttpExtra(
     val scMaxEachPostBytes: String? = null,
     val scMinPostsIntervalMs: String? = null,
     val xmux: XhttpXmux? = null,
+    val sessionIdTable: String? = null,
+    val sessionIdLength: String? = null,
+    val congestionController: String? = null,
+    val cwnd: Int? = null,
+    val download: XhttpDownload? = null,
+)
+
+/** Вторая нога XHTTP (`download`). Повторно download не вкладывается. */
+@Serializable
+data class XhttpDownload(
+    val server: String? = null,
+    val serverPort: Int? = null,
+    val detour: String? = null,
+    val security: VlessSecurity = VlessSecurity.NONE,
+    val sni: String? = null,
+    val alpn: List<String> = emptyList(),
+    val fingerprint: String? = null,
+    val insecure: Boolean = false,
+    val realityPublicKey: String? = null,
+    val realityShortId: String? = null,
+    val realityMlkem: Boolean = false,
+    val stream: XhttpExtra? = null,
 )
 
 @Serializable
@@ -38,7 +60,24 @@ data class XhttpXmux(
     val hMaxRequestTimes: String? = null,
     val hMaxReusableSecs: String? = null,
     val hKeepAlivePeriod: Long? = null,
-)
+) {
+    /** Пустой xmux ядро само заполняет этими тремя полями. Любое записанное поле отключает остальные. */
+    companion object {
+        fun coreDefaults(): XhttpXmux = XhttpXmux(
+            maxConnections = "3",
+            hMaxRequestTimes = "600-900",
+            hMaxReusableSecs = "1800-3000",
+        )
+    }
+}
+
+/** Пустой или нулевой лимит запросов на соединение: nginx рвёт HTTP/2 после 1000. */
+fun XhttpXmux.requestsUnlimited(): Boolean {
+    val value = hMaxRequestTimes?.trim().orEmpty()
+    if (value.isEmpty() || value == "0") return true
+    val upper = value.substringAfter('-', value).toLongOrNull() ?: return false
+    return upper == 0L
+}
 
 private val xhttpCanonicalJson = Json {
     encodeDefaults = false

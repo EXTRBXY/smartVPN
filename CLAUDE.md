@@ -12,6 +12,8 @@ Android-first VPN-клиент (Kotlin) на ядре **sing-box** (встрое
 | `androidApp/` | Android-приложение: `vpn/` (VpnService), `libbox/` (мост к ядру), `platform/` (адаптеры портов, хранилище, автоматизация), `quicksettings/` (плитка), `ui/<экран>/` (Compose-экран + ViewModel), `ui/navigation/AppNavGraph`, `MainActivity.kt` (только Activity-специфичное). |
 | `androidApp/libs/libbox.aar` | Нативное ядро (gomobile). Собирается `scripts/build-libbox-aar.ps1`. |
 | `.cursor/rules/*.mdc` | Исходные инженерные правила проекта — **обязательны к соблюдению**, см. ниже. |
+| `.cursor/commands/` | Команды чата Cursor: `/task` — режим координатора (ТЗ → `implementer` → `reviewer` → отчёт), `/review` — независимое ревью (только чтение), `/fix` — исправление бага через падающий тест. |
+| `.cursor/agents/` | Субагенты: `implementer` (исполнитель, продолжается по agent ID), `reviewer` (ревью, только чтение, каждый раз новый). |
 | `docs/` | Документация (архитектура, жизненный цикл, безопасность, сборка, техдолг). |
 | `docs/history/` | Экспорт старого чата Cursor (выбор фреймворка). Только историческая справка. |
 | `third_party/sing-box/LICENSE` | Лицензия sing-box (GPL), распространяется вместе с `libbox.aar`. |

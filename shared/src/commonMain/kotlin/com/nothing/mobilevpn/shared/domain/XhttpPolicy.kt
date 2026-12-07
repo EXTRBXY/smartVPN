@@ -20,27 +20,31 @@ object XhttpPolicy {
     private val paddingMethods = setOf("repeat-x", "tokenish")
     private val sessionPlacements = setOf("path", "cookie", "header", "query")
     private val uplinkPlacements = setOf("auto", "body", "header", "cookie")
+    private val sessionTables = setOf(
+        "ALPHABET", "Alphabet", "BASE36", "Base62", "HEX", "alphabet", "base36", "hex", "number",
+    )
 
     fun requireValid(profile: VlessProfile) {
         if (profile.type != VlessTransport.XHTTP) return
-        ensureText(profile.xhttpPath)
-        ensureText(profile.xhttpHost)
-        profile.xhttpExtra?.let { requireValid(it, profile.xhttpMode) }
+        ensureText(profile.xhttpPath, ProfileCheck.XhttpPath)
+        ensureText(profile.xhttpHost, ProfileCheck.XhttpHost)
+        profile.xhttpExtra?.let { requireValid(it, profile.xhttpMode, tagged = true) }
     }
 
-    private fun requireValid(extra: XhttpExtra, mode: XhttpMode) {
+    private fun requireValid(extra: XhttpExtra, mode: XhttpMode, tagged: Boolean) {
+        val pad = if (tagged) ProfileCheck.XhttpPadding else null
         ensureHeaders(extra.headers)
         extra.xPaddingBytes?.let { padding ->
-            ensure(validRange(padding) && !zeroRange(padding)) { VpnError.XhttpInvalid }
+            ensure(validRange(padding) && !zeroRange(padding), pad) { VpnError.XhttpInvalid }
         }
-        ensureRange(extra.uplinkChunkSize)
-        ensureRange(extra.scMaxEachPostBytes)
-        ensureRange(extra.scMinPostsIntervalMs)
-        ensureText(extra.xPaddingKey)
-        ensureText(extra.xPaddingHeader)
-        ensureText(extra.sessionKey)
-        ensureText(extra.seqKey)
-        ensureText(extra.uplinkDataKey)
+        ensureRange(extra.uplinkChunkSize, null)
+        ensureRange(extra.scMaxEachPostBytes, null)
+        ensureRange(extra.scMinPostsIntervalMs, null)
+        ensureText(extra.xPaddingKey, pad)
+        ensureText(extra.xPaddingHeader, pad)
+        ensureText(extra.sessionKey, null)
+        ensureText(extra.seqKey, null)
+        ensureText(extra.uplinkDataKey, null)
         extra.xPaddingPlacement?.let { ensure(it in paddingPlacements) { VpnError.XhttpInvalid } }
         extra.xPaddingMethod?.let { ensure(it in paddingMethods) { VpnError.XhttpInvalid } }
         extra.sessionPlacement?.let { ensure(it in sessionPlacements) { VpnError.XhttpInvalid } }
@@ -52,34 +56,78 @@ object XhttpPolicy {
             }
         }
         extra.uplinkHTTPMethod?.let { method ->
-            ensureText(method)
+            ensureText(method, null)
             if (method.equals("GET", ignoreCase = true)) {
                 ensure(mode == XhttpMode.PACKET_UP) { VpnError.XhttpInvalid }
             }
         }
-        extra.xmux?.let { requireValid(it) }
-    }
-
-    private fun requireValid(xmux: XhttpXmux) {
-        ensureRange(xmux.maxConcurrency)
-        ensureRange(xmux.maxConnections)
-        ensureRange(xmux.cMaxReuseTimes)
-        ensureRange(xmux.hMaxRequestTimes)
-        ensureRange(xmux.hMaxReusableSecs)
-        if (xmux.maxConcurrency != null && !zeroRange(xmux.maxConcurrency) &&
-            xmux.maxConnections != null && !zeroRange(xmux.maxConnections)
-        ) {
-            vpnFail(VpnError.XhttpInvalid)
+        extra.congestionController?.let { name ->
+            ensure(name in ProfilePolicy.congestion) { VpnError.XhttpInvalid }
+        }
+        extra.cwnd?.let { ensure(it >= 0) { VpnError.XhttpInvalid } }
+        extra.sessionIdTable?.let { table ->
+            ensureText(table, null)
+            ensure(extra.sessionIdLength != null && validRange(extra.sessionIdLength) && !zeroRange(extra.sessionIdLength)) {
+                VpnError.XhttpInvalid
+            }
+            if (table !in sessionTables) {
+                ensure(table.isNotEmpty() && table.all { it.code < 0x80 }) { VpnError.XhttpInvalid }
+            }
+        }
+        extra.xmux?.let { requireValid(it, tagged) }
+        val download = extra.download?.takeIf { it.hasContent() }
+        if (download != null) {
+            ensure(mode != XhttpMode.STREAM_ONE, if (tagged) ProfileCheck.DownloadBlocked else null) { VpnError.XhttpInvalid }
+            requireDownload(download, mode, tagged)
         }
     }
 
-    private fun ensureRange(value: String?) {
-        if (value != null) ensure(validRange(value)) { VpnError.XhttpInvalid }
+    private fun requireDownload(download: XhttpDownload, mode: XhttpMode, tagged: Boolean) {
+        fun field(check: ProfileCheck) = if (tagged) check else null
+        download.serverPort?.let { ensure(it in 1..65535, field(ProfileCheck.DownloadPort)) { VpnError.XhttpInvalid } }
+        ensureText(download.server, field(ProfileCheck.DownloadServer))
+        ensureText(download.sni, field(ProfileCheck.DownloadSni))
+        ensureText(download.detour, field(ProfileCheck.DownloadDetour))
+        download.fingerprint?.let {
+            ensure(it.lowercase() in ProfilePolicy.fingerprints, field(ProfileCheck.DownloadFingerprint)) { VpnError.XhttpInvalid }
+        }
+        if (download.security == VlessSecurity.REALITY) {
+            ensure(RealityKey.isValidPublicKey(download.realityPublicKey), field(ProfileCheck.DownloadKey)) { VpnError.XhttpInvalid }
+            download.realityShortId?.takeIf { it.isNotEmpty() }?.let { sid ->
+                ensure(RealityKey.isValidShortId(sid), field(ProfileCheck.DownloadShortId)) { VpnError.XhttpInvalid }
+            }
+        }
+        download.stream?.let { stream ->
+            ensure(stream.download == null) { VpnError.XhttpInvalid }
+            requireValid(stream, mode, tagged = false)
+        }
     }
 
-    private fun ensureText(value: String?) {
+    private fun requireValid(xmux: XhttpXmux, tagged: Boolean) {
+        fun field(check: ProfileCheck) = if (tagged) check else null
+        ensureRange(xmux.maxConcurrency, field(ProfileCheck.XmuxConcurrency))
+        ensureRange(xmux.maxConnections, field(ProfileCheck.XmuxConnections))
+        ensureRange(xmux.cMaxReuseTimes, field(ProfileCheck.XmuxReuse))
+        ensureRange(xmux.hMaxRequestTimes, field(ProfileCheck.XmuxRequests))
+        ensureRange(xmux.hMaxReusableSecs, field(ProfileCheck.XmuxReusable))
+        if (xmux.maxConcurrency != null && !zeroRange(xmux.maxConcurrency) &&
+            xmux.maxConnections != null && !zeroRange(xmux.maxConnections)
+        ) {
+            vpnFail(
+                VpnError.XhttpInvalid,
+                field(ProfileCheck.XmuxConnections),
+                if (tagged) setOf(ProfileCheck.XmuxConcurrency, ProfileCheck.XmuxConnections) else emptySet(),
+            )
+        }
+    }
+
+    private fun ensureRange(value: String?, field: ProfileCheck?) {
+        if (value != null) ensure(validRange(value), field) { VpnError.XhttpInvalid }
+    }
+
+    private fun ensureText(value: String?, field: ProfileCheck?) {
         if (value == null) return
-        ensure(value.length <= MAX_TEXT && value.none { it.isISOControl() }) { VpnError.XhttpInvalid }
+        ensure(value.length <= MAX_TEXT && value.none { it.isISOControl() }, field) { VpnError.XhttpInvalid }
     }
 
     private fun ensureHeaders(headers: Map<String, String>?) {
@@ -88,7 +136,7 @@ object XhttpPolicy {
         for ((name, value) in headers) {
             ensure(headerName.matches(name)) { VpnError.XhttpInvalid }
             ensure(!name.equals("Host", ignoreCase = true)) { VpnError.XhttpInvalid }
-            ensureText(value)
+            ensureText(value, null)
         }
     }
 

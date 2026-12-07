@@ -8,7 +8,7 @@ Android-first мобильный VPN-клиент с архитектурным 
 
 ## Текущее состояние
 
-Версия **1.0.0** (`versionName` в `androidApp/build.gradle.kts`), ядро sing-box **1.14.3-extended-2.7.3** (встроенный `libbox.aar`, только arm64). Android: minSdk 26, targetSdk 35, сборка под SDK 37. Интерфейс на русском и английском. Обновления — из GitHub Releases, см. [docs/release.md](docs/release.md).
+Версия **1.0.3** (`versionName` в `androidApp/build.gradle.kts`), ядро sing-box **1.14.3-extended-2.7.3** (встроенный `libbox.aar`, только arm64). Android: minSdk 26, targetSdk 35, сборка под SDK 37. Интерфейс на русском и английском. Обновления — из GitHub Releases, см. [docs/release.md](docs/release.md).
 
 ## Структура проекта
 
@@ -50,7 +50,7 @@ DNS-исключения используют поддерживаемые яд�
 
 APK: `androidApp/build/outputs/apk/debug/androidApp-debug.apk`.
 
-Сборка для повседневного использования (`localRelease`: без отладки, R8, подпись debug-ключом этого компьютера) — `build-release-apk.bat` или `.\gradlew.bat :androidApp:nonDebugApk`; файл — `androidApp/build/outputs/apk/localRelease/androidApp-localRelease.apk`. Обе сборки ставятся друг поверх друга с сохранением данных (`adb install -r`).
+Сборка для повседневного использования (`localRelease`: без отладки, R8, подпись debug-ключом этого компьютера) — `build-release-apk.bat` или `.\gradlew.bat :androidApp:nonDebugApk`; файл — `androidApp/build/outputs/apk/localRelease/androidApp-localRelease.apk`. Debug — отдельное приложение `com.nothing.mobilecore.debug` («Nothing Mobile debug») и ставится рядом с релизом, данные не общие. `localRelease` и подписанный `release` — один и тот же пакет и ставятся друг поверх друга только при совпадении подписи.
 
 При ручной проверке на телефоне проверьте подключение, смену Wi-Fi/мобильной сети, выключение из уведомления/плитки, QR-импорт, DNS-исключения и поведение системной блокировки без VPN. Не запускайте инструментальные тесты поверх единственной копии пользовательских данных без резервной копии: Android test runner может удалить тестируемый APK после завершения.
 
