@@ -160,7 +160,7 @@ internal fun ProfileEditRoute(
         val issue = policyIssue ?: return null
         if (check != issue.editField() && check !in issue.fields) return null
         return if (check == ProfileCheck.DownloadBlocked) {
-            context.getString(R.string.profile_download_stream_one)
+            resources.getString(R.string.profile_download_stream_one)
         } else {
             UserErrorText.from(context, issue.error)
         }
@@ -498,7 +498,7 @@ internal fun ProfileEditRoute(
                     val message = if (issue.editField() == ProfileCheck.DownloadBlocked ||
                         ProfileCheck.DownloadBlocked in issue.fields
                     ) {
-                        context.getString(R.string.profile_download_stream_one)
+                        resources.getString(R.string.profile_download_stream_one)
                     } else {
                         UserErrorText.from(context, issue.error)
                     }
