@@ -45,6 +45,7 @@ object UserErrorText {
         VpnError.InvalidDohServer, VpnError.InvalidDohPath -> R.string.user_error_doh_params
         VpnError.InvalidDohSniForIp -> R.string.user_error_doh_sni_for_ip
         VpnError.InvalidLocalDnsDomain, VpnError.TooManyLocalDnsDomains -> R.string.user_error_local_dns_domains
+        VpnError.InvalidBypassDomain, VpnError.TooManyBypassDomains -> R.string.user_error_bypass_domains
 
         VpnError.VpnPermissionMissing -> R.string.user_error_vpn_permission
         VpnError.VpnConnectTimeout -> R.string.user_error_timeout

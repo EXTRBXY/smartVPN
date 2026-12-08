@@ -43,6 +43,8 @@ enum class VpnError(val code: String) {
     InvalidDohSniForIp("invalid_doh_sni_for_ip"),
     InvalidLocalDnsDomain("invalid_local_dns_domain"),
     TooManyLocalDnsDomains("too_many_local_dns_domains"),
+    InvalidBypassDomain("invalid_bypass_domain"),
+    TooManyBypassDomains("too_many_bypass_domains"),
 
     // Жизненный цикл туннеля
     VpnPermissionMissing("vpn_permission_missing"),

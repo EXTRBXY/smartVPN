@@ -19,6 +19,7 @@ import com.nothing.mobilecore.shared.domain.vpnFail
 import com.nothing.mobilecore.shared.application.SingBoxConfigCompilerPort
 import com.nothing.mobilecore.shared.domain.DnsMode
 import com.nothing.mobilecore.shared.domain.isIpHost
+import com.nothing.mobilecore.shared.domain.normalizeBypassDomains
 import com.nothing.mobilecore.shared.domain.VlessProfile
 import com.nothing.mobilecore.shared.domain.TunnelPolicy
 import kotlinx.serialization.json.Json
@@ -42,7 +43,7 @@ class SingBoxConfigCompiler : SingBoxConfigCompilerPort {
             buildDns(policy)?.let { put("dns", it) }
             put("inbounds", buildJsonArray { add(buildTunInbound(policy)) })
             put("outbounds", buildOutbounds(profile))
-            put("route", buildRoute())
+            put("route", buildRoute(policy))
         }
         format.encodeToString(JsonElement.serializer(), json)
     }
@@ -344,13 +345,12 @@ class SingBoxConfigCompiler : SingBoxConfigCompilerPort {
             DnsMode.DOH -> buildJsonObject {
                 put("final", JsonPrimitive("doh"))
                 put("reverse_mapping", JsonPrimitive(true))
-                if (policy.localDnsDomains.isNotEmpty() || policy.systemDnsPackageNames.isNotEmpty()) {
+                val directSuffixes = localDnsSuffixes(policy)
+                if (directSuffixes.isNotEmpty() || policy.systemDnsPackageNames.isNotEmpty()) {
                     put("rules", buildJsonArray {
-                        if (policy.localDnsDomains.isNotEmpty()) {
+                        if (directSuffixes.isNotEmpty()) {
                             add(buildJsonObject {
-                                put("domain_suffix", buildJsonArray {
-                                    policy.localDnsDomains.forEach { add(JsonPrimitive(it.trim().trimStart('.'))) }
-                                })
+                                put("domain_suffix", jsonStringArray(directSuffixes))
                                 put("action", JsonPrimitive("route"))
                                 put("server", JsonPrimitive("local"))
                             })
@@ -394,20 +394,45 @@ class SingBoxConfigCompiler : SingBoxConfigCompilerPort {
             }
         }
 
+    /**
+     * Суффиксы на локальный DNS: сначала [TunnelPolicy.localDnsDomains], затем домены обхода
+     * без повторов. Системный DNS это правило не получает — там резолвер и так local.
+     */
+    private fun localDnsSuffixes(policy: TunnelPolicy): List<String> {
+        val local = policy.localDnsDomains.map { it.trim().trimStart('.') }.filter { it.isNotEmpty() }
+        return (local + normalizeBypassDomains(policy.bypassDomains)).distinct()
+    }
+
     private fun buildLocalDnsServer(): JsonObject = buildJsonObject {
         put("type", JsonPrimitive("local"))
         put("tag", JsonPrimitive("local"))
         put("prefer_go", JsonPrimitive(false))
     }
 
-    private fun buildRoute(): JsonObject {
+    private fun buildRoute(policy: TunnelPolicy): JsonObject {
+        // option/rule.go DomainSuffix; action sniff — option/rule_action.go RouteActionSniff
+        // (sniffer и timeout не пишем: ядро берёт снифферы по умолчанию, включая QUIC).
+        // Исходящий direct уже есть. action bypass не используем: он не уводит сниффнутый домен в direct.
+        val bypass = normalizeBypassDomains(policy.bypassDomains)
         val rules = buildJsonArray {
+            if (bypass.isNotEmpty()) {
+                add(buildJsonObject { put("action", JsonPrimitive("sniff")) })
+            }
             add(
                 buildJsonObject {
                     put("port", buildJsonArray { add(JsonPrimitive(53)) })
                     put("action", JsonPrimitive("hijack-dns"))
                 },
             )
+            if (bypass.isNotEmpty()) {
+                add(
+                    buildJsonObject {
+                        put("domain_suffix", jsonStringArray(bypass))
+                        put("action", JsonPrimitive("route"))
+                        put("outbound", JsonPrimitive("direct"))
+                    },
+                )
+            }
         }
         return buildJsonObject {
             put("final", JsonPrimitive("proxy"))

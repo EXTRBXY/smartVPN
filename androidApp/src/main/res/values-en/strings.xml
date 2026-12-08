@@ -19,6 +19,7 @@
     <string name="user_error_select_profile">Select an active profile first.</string>
     <string name="user_error_no_reachable_profile">No profile responded. Check your network.</string>
     <string name="user_error_local_dns_domains">Check the list of local DNS domains.</string>
+    <string name="user_error_bypass_domains">Check the bypass domain list.</string>
     <string name="user_error_vpn_permission">No VPN permission. Open the app and allow VPN.</string>
     <string name="user_error_vpn_start_failed">Could not start VPN. Please try again.</string>
     <string name="user_error_vpn_stop_failed">Could not stop VPN cleanly. Please try again.</string>
@@ -287,6 +288,8 @@
     <string name="routing_saved_reconnect">Saved. New rules apply after reconnecting.</string>
     <string name="action_reconnect">Reconnect</string>
     <string name="settings_section_network">Network</string>
+    <string name="settings_bypass_domains_label">Bypass domains</string>
+    <string name="settings_bypass_domains_hint">One per line, including subdomains</string>
     <string name="settings_section_connection">Connection</string>
     <string name="home_add_profile">Add profile</string>
     <string name="home_no_profiles">No profiles yet. Add a vless:// link or scan a QR code.</string>

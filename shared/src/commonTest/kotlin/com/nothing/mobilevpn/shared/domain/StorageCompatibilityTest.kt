@@ -93,6 +93,17 @@ class StorageCompatibilityTest {
     }
 
     @Test
+    fun legacyPolicyWithoutBypassDomains_readsEmptyList() {
+        val legacy = """{"failClosed":true,"localDnsDomains":["lan"]}"""
+
+        val policy = json.decodeFromString(TunnelPolicy.serializer(), legacy)
+
+        assertEquals(emptyList(), policy.bypassDomains)
+        assertEquals(listOf("lan"), policy.localDnsDomains)
+        assertTrue(policy.singleConnectAttempt)
+    }
+
+    @Test
     fun policy_isWrittenWithLegacyKeys() {
         val encoded = json.encodeToString(TunnelPolicy.serializer(), TunnelPolicy(singleConnectAttempt = false))
 

@@ -14,12 +14,15 @@ import com.nothing.mobilecore.shared.domain.XhttpExtra
 import com.nothing.mobilecore.shared.domain.XhttpMode
 import com.nothing.mobilecore.shared.domain.XhttpXmux
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SingBoxConfigCompilerTest {
@@ -280,6 +283,113 @@ class SingBoxConfigCompilerTest {
         assertEquals(256, ws["max_early_data"]!!.jsonPrimitive.content.toInt())
         assertEquals("Early-Data", ws["early_data_header_name"]!!.jsonPrimitive.content)
     }
+
+    @Test
+    fun compile_emptyBypass_keepsHijackOnlyRoute() {
+        val withLocalDns = policy.copy(
+            dnsMode = DnsMode.DOH,
+            dohServer = "1.1.1.1",
+            dohPath = "/dns-query",
+            dohSni = "cloudflare-dns.com",
+            localDnsDomains = listOf("lan"),
+        )
+        val root = compiled(withLocalDns)
+        val route = root["route"]!!.jsonObject
+        assertEquals("proxy", route["final"]!!.jsonPrimitive.content)
+        assertEquals(true, route["auto_detect_interface"]!!.jsonPrimitive.boolean)
+        val rules = route["rules"]!!.jsonArray.map { it.jsonObject }
+        assertEquals(listOf("hijack-dns"), rules.map { it["action"]!!.jsonPrimitive.content })
+        assertTrue(rules.none { it.containsKey("domain_suffix") })
+        assertEquals(listOf("lan"), dnsDomainSuffixes(root))
+    }
+
+    @Test
+    fun compile_bypassDomains_sniffThenHijackThenDirect() {
+        val root = compiled(
+            policy.copy(bypassDomains = listOf("*.Example.com", ".example.com", "", "example.com")),
+        )
+        val route = root["route"]!!.jsonObject
+        assertEquals("proxy", route["final"]!!.jsonPrimitive.content)
+        assertEquals(true, route["auto_detect_interface"]!!.jsonPrimitive.boolean)
+        val rules = route["rules"]!!.jsonArray.map { it.jsonObject }
+        assertEquals(listOf("sniff", "hijack-dns", "route"), rules.map { it["action"]!!.jsonPrimitive.content })
+        assertEquals(setOf("action"), rules[0].keys)
+        assertEquals(listOf(53), rules[1]["port"]!!.jsonArray.map { it.jsonPrimitive.content.toInt() })
+        assertEquals(listOf("Example.com", "example.com"), stringList(rules[2]["domain_suffix"]!!))
+        assertEquals("direct", rules[2]["outbound"]!!.jsonPrimitive.content)
+        assertTrue(rules.none { it["action"]!!.jsonPrimitive.content == "bypass" })
+        assertEquals(
+            listOf("vless", "selector", "direct"),
+            root["outbounds"]!!.jsonArray.map { it.jsonObject["type"]!!.jsonPrimitive.content },
+        )
+        assertNull(root["dns"]!!.jsonObject["rules"])
+    }
+
+    @Test
+    fun compile_dohMergesBypassSuffixesIntoLocalDnsRule() {
+        val withLocals = compiled(
+            policy.copy(
+                dnsMode = DnsMode.DOH,
+                dohServer = "1.1.1.1",
+                dohPath = "/dns-query",
+                dohSni = "cloudflare-dns.com",
+                localDnsDomains = listOf(".lan", "Example.com"),
+                bypassDomains = listOf("Example.com", "example.com", "direct.test"),
+                systemDnsPackageNames = listOf("com.example.app"),
+            ),
+        )
+        val dnsRules = withLocals["dns"]!!.jsonObject["rules"]!!.jsonArray.map { it.jsonObject }
+        assertEquals(listOf("lan", "Example.com", "example.com", "direct.test"), dnsDomainSuffixes(withLocals))
+        assertEquals("local", dnsRules[0]["server"]!!.jsonPrimitive.content)
+        assertEquals("route", dnsRules[0]["action"]!!.jsonPrimitive.content)
+        assertEquals(1, dnsRules.count { it.containsKey("domain_suffix") })
+        assertEquals(listOf("com.example.app"), stringList(dnsRules[1]["package_name"]!!))
+        assertEquals(listOf("Example.com", "example.com", "direct.test"), routeDomainSuffixes(withLocals))
+
+        val bypassOnly = compiled(
+            policy.copy(
+                dnsMode = DnsMode.DOH,
+                dohServer = "dns.google",
+                dohPath = "/dns-query",
+                dohSni = "dns.google",
+                bypassDomains = listOf("direct.test"),
+            ),
+        )
+        assertEquals(listOf("direct.test"), dnsDomainSuffixes(bypassOnly))
+        assertEquals("local", bypassOnly["dns"]!!.jsonObject["rules"]!!.jsonArray.first().jsonObject["server"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun compile_systemDns_hasRouteRuleWithoutDnsRule() {
+        val root = compiled(
+            policy.copy(
+                dnsMode = DnsMode.SYSTEM,
+                bypassDomains = listOf("direct.test"),
+                systemDnsPackageNames = listOf("com.example.app"),
+            ),
+        )
+        assertNull(root["dns"]!!.jsonObject["rules"])
+        assertEquals("local", root["dns"]!!.jsonObject["final"]!!.jsonPrimitive.content)
+        assertEquals(listOf("direct.test"), routeDomainSuffixes(root))
+        val actions = root["route"]!!.jsonObject["rules"]!!.jsonArray.map { it.jsonObject["action"]!!.jsonPrimitive.content }
+        assertEquals(listOf("sniff", "hijack-dns", "route"), actions)
+    }
+
+    private fun compiled(tunnelPolicy: TunnelPolicy) =
+        Json.parseToJsonElement(SingBoxConfigCompiler().compile(profile, tunnelPolicy).getOrThrow()).jsonObject
+
+    private fun dnsDomainSuffixes(root: JsonObject): List<String> {
+        val rules = root["dns"]!!.jsonObject["rules"]!!.jsonArray.map { it.jsonObject }
+        return stringList(rules.first { it.containsKey("domain_suffix") }["domain_suffix"]!!)
+    }
+
+    private fun routeDomainSuffixes(root: JsonObject): List<String> {
+        val rules = root["route"]!!.jsonObject["rules"]!!.jsonArray.map { it.jsonObject }
+        return stringList(rules.first { it.containsKey("domain_suffix") }["domain_suffix"]!!)
+    }
+
+    private fun stringList(element: kotlinx.serialization.json.JsonElement): List<String> =
+        element.jsonArray.map { it.jsonPrimitive.content }
 
     private fun outbound(json: String) =
         Json.parseToJsonElement(json).jsonObject["outbounds"]!!.jsonArray.first().jsonObject

@@ -12,6 +12,7 @@
   "outbounds": [ vless "proxy-node", selector "proxy", direct "direct" ],
   "route":    { "final": "proxy", "auto_detect_interface": true,
                 "rules": [ { "port": [53], "action": "hijack-dns" } ] }
+                // если bypassDomains непуст — перед hijack правило sniff, после него domain_suffix → direct
 }
 ```
 
@@ -43,19 +44,28 @@
 ### dns
 | `dnsMode` | Результат |
 |---|---|
-| `SYSTEM` | `final: local`, `reverse_mapping: true`, один сервер `{type: local, tag: local, prefer_go: false}` |
-| `DOH` | `final: doh`, сервер `local` + `{type: https, tag: doh, server, server_port: 443, path, tls{server_name: sni}}`; если `dohServer` — не IP, добавляется `domain_resolver: local`; правила `rules[]` с `action: route → local` для `domain_suffix` из `localDnsDomains` и `package_name` из `systemDnsPackageNames` |
+| `SYSTEM` | `final: local`, `reverse_mapping: true`, один сервер `{type: local, tag: local, prefer_go: false}`. Отдельного dns-правила для `bypassDomains` нет |
+| `DOH` | `final: doh`, сервер `local` + `{type: https, tag: doh, server, server_port: 443, path, tls{server_name: sni}}`; если `dohServer` — не IP, добавляется `domain_resolver: local`; правила `rules[]` с `action: route → local` для `domain_suffix` и `package_name` из `systemDnsPackageNames`. В `domain_suffix` сначала `localDnsDomains`, затем суффиксы `bypassDomains` без повторов. Если локальных доменов не было, а обход есть — правило всё равно создаётся |
 
 Для приложений с собственным DoH системные DNS-правила не действуют (ограничение, описанное в README).
 
 ### route
-Единственное правило — перехват DNS (порт 53 → `hijack-dns`); всё остальное идёт в `proxy` (`final`). `auto_detect_interface` включён. Нет geoip/geosite/rule-set — маршрутизация по доменам/адресам отсутствует, управление только по приложениям.
+`final: proxy`, `auto_detect_interface: true`. Исходящий `direct` уже есть в `outbounds`, новый не создаётся. Нет geoip/geosite/rule-set. Per-app по-прежнему не в JSON, а в `OverrideOptions`.
+
+Пустой `bypassDomains`: единственное правило — порт 53 → `hijack-dns`. Правил `sniff` и `domain_suffix` в `route.rules` нет (суффикс в `dns.rules` при DoH — это другое правило).
+
+Непустой `bypassDomains` (суффиксы уже нормализованы: trim, один префикс `*.`, ведущие точки; регистр сохранён). Порядок `rules` строгий:
+1. `{ "action": "sniff" }` — без `sniffer` и `timeout`. Ядро берёт снифферы по умолчанию, включая QUIC (`route/route.go`, `defaultPacketSniffers`).
+2. порт 53 → `hijack-dns` — обязательно перед правилом домена.
+3. `{ "domain_suffix": [...], "action": "route", "outbound": "direct" }` — сам домен и поддомены (`option/rule.go`, `DomainSuffix`). Действие `bypass` не используется: оно не уводит сниффнутый домен в `direct`.
+
+При `dnsMode: SYSTEM` отдельного dns-правила для этих доменов нет; правило маршрута есть. `localDnsDomains` в `route.rules` не попадают.
 
 ## Соответствие policy ↔ платформа
 
 | Поле policy | Где применяется |
 |---|---|
-| `tunIpv4Cidr`, `mtu`, `tunStack`, `singBoxLogLevel`, DNS | JSON |
+| `tunIpv4Cidr`, `mtu`, `tunStack`, `singBoxLogLevel`, DNS, `bypassDomains` | JSON (`route`, а при DoH ещё `dns.rules`) |
 | `routingMode`, `includedPackageNames` / `excludedPackageNames` | `OverrideOptions` (`includePackage` / `excludePackage`) |
 | `singleConnectAttempt` | `VpnSessionController` (повторы), не ядро |
 | DoH/локальные DNS | JSON + `LocalResolver` (локальный резолвер через `DnsResolver` Android) |

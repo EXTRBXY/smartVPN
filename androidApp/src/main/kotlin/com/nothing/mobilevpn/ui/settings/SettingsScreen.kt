@@ -23,6 +23,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -33,6 +34,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,6 +48,8 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.nothing.mobilecore.platform.update.UpdateBusy
+import com.nothing.mobilecore.shared.domain.VpnSessionState
+import com.nothing.mobilecore.ui.UserErrorText
 import com.nothing.mobilecore.ui.update.UpdateDownloadIndicator
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -64,6 +68,21 @@ internal fun SettingsRoute(vm: SettingsViewModel, onBack: () -> Unit, onDns: () 
     val updateBusy by vm.updateBusy.collectAsState()
     val installReady by vm.updateInstallReady.collectAsState()
     val downloadProgress by vm.updateDownloadProgress.collectAsState()
+    val policy by vm.policy.collectAsState()
+    val session by vm.session.collectAsState()
+    val bypassSaving by vm.bypassSaving.collectAsState()
+    var bypassDomainsText by rememberSaveable { mutableStateOf("") }
+    var bypassDirty by rememberSaveable { mutableStateOf(false) }
+    var bypassMessage by rememberSaveable { mutableStateOf<String?>(null) }
+    var bypassMessageError by rememberSaveable { mutableStateOf(false) }
+    var offerReconnect by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(policy?.bypassDomains) {
+        val domains = policy?.bypassDomains ?: return@LaunchedEffect
+        if (!bypassDirty) {
+            bypassDomainsText = domains.joinToString("\n")
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -89,6 +108,59 @@ internal fun SettingsRoute(vm: SettingsViewModel, onBack: () -> Unit, onDns: () 
             OutlinedButton(onClick = onDns, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.home_dns_button))
             }
+            Text(stringResource(R.string.settings_bypass_domains_label), style = MaterialTheme.typography.labelLarge)
+            OutlinedTextField(
+                value = bypassDomainsText,
+                onValueChange = {
+                    bypassDomainsText = it
+                    bypassDirty = true
+                },
+                enabled = policy != null && !bypassSaving,
+                label = { Text(stringResource(R.string.settings_bypass_domains_hint)) },
+                minLines = 3,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (bypassSaving) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
+            bypassMessage?.let { text ->
+                Text(
+                    text,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (bypassMessageError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                )
+            }
+            if (offerReconnect && session is VpnSessionState.Connected && !bypassDirty) {
+                OutlinedButton(
+                    onClick = {
+                        offerReconnect = false
+                        bypassMessage = null
+                        vm.reconnect()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(stringResource(R.string.action_reconnect)) }
+            }
+            Button(
+                onClick = {
+                    vm.saveBypassDomains(bypassDomainsText.lineSequence().toList()) { result ->
+                        bypassMessageError = result.isFailure
+                        if (result.isSuccess) {
+                            bypassDomainsText = result.getOrThrow().joinToString("\n")
+                            bypassDirty = false
+                            val connected = vm.session.value is VpnSessionState.Connected
+                            offerReconnect = connected
+                            bypassMessage = resources.getString(
+                                if (connected) R.string.routing_saved_reconnect else R.string.save_success,
+                            )
+                        } else {
+                            offerReconnect = false
+                            bypassMessage = UserErrorText.from(context, result.exceptionOrNull())
+                        }
+                    }
+                },
+                enabled = policy != null && !bypassSaving,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(stringResource(R.string.action_save)) }
             HorizontalDivider()
             Text(stringResource(R.string.settings_section_connection), style = MaterialTheme.typography.labelLarge)
             SettingSwitch(stringResource(R.string.settings_auto_start), autoStart) {

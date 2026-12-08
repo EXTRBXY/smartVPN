@@ -39,6 +39,11 @@ data class TunnelPolicy(
     val dohSni: String? = "cloudflare-dns.com",
     /** Domain suffixes resolved by Android/local DNS instead of the encrypted resolver. */
     val localDnsDomains: List<String> = emptyList(),
+    /**
+     * Суффиксы, соединения к которым и к их поддоменам идут в direct, даже если приложение
+     * само работает через туннель. Не заменяет [localDnsDomains] и в тот список не пишется.
+     */
+    val bypassDomains: List<String> = emptyList(),
     val systemDnsPackageNames: List<String> = emptyList(),
     /**
      * true — одна попытка подключения без повторов; false — до 3 попыток с паузами.
@@ -52,6 +57,37 @@ data class TunnelPolicy(
 )
 
 private val dohHostRegex = Regex("^[a-zA-Z0-9.-]+$")
+
+private const val MAX_BYPASS_DOMAINS = 128
+
+/**
+ * Один домен обхода: trim, один префикс `*.`, ведущие точки. Регистр не меняется.
+ * Пустая строка значит «отбросить» на списке.
+ */
+fun normalizeBypassDomain(raw: String): String =
+    raw.trim().removePrefix("*.").trimStart('.')
+
+/** Пустые отбрасываются, повторы схлопываются, порядок первого вхождения сохраняется. */
+fun normalizeBypassDomains(raw: Iterable<String>): List<String> =
+    raw.map(::normalizeBypassDomain).filter { it.isNotEmpty() }.distinct()
+
+/**
+ * Список из поля ввода. Пустые строки уже отброшены [normalizeBypassDomains].
+ * Токен, который после одного снятия `*.` всё ещё не домен (`*.*.example.com`), — ошибка:
+ * повторно префикс не снимаем, иначе в политику попал бы `*.example.com`.
+ */
+fun bypassDomainsFromInput(raw: Iterable<String>): List<String> {
+    val normalized = normalizeBypassDomains(raw)
+    ensure(normalized.size <= MAX_BYPASS_DOMAINS) { VpnError.TooManyBypassDomains }
+    ensure(normalized.all(::isAcceptableBypassDomain)) { VpnError.InvalidBypassDomain }
+    return normalized
+}
+
+private fun isAcceptableBypassDomain(value: String): Boolean =
+    value.isNotEmpty() &&
+        value.length <= 253 &&
+        dohHostRegex.matches(value) &&
+        !isIpHost(value)
 
 fun TunnelPolicy.validate(): Result<Unit> = runCatching {
     ensure(mtu in 1280..9000) { VpnError.InvalidMtu }
@@ -80,6 +116,10 @@ fun TunnelPolicy.validate(): Result<Unit> = runCatching {
         val value = domain.trim().trimStart('.')
         value.isNotEmpty() && value.length <= 253 && dohHostRegex.matches(value)
     }) { VpnError.InvalidLocalDnsDomain }
+    // Хранимое значение проверяется после той же нормализации, что и ввод. Пустой элемент
+    // здесь ошибка: при сохранении из UI пустые строки уже отброшены.
+    ensure(bypassDomains.size <= MAX_BYPASS_DOMAINS) { VpnError.TooManyBypassDomains }
+    ensure(bypassDomains.all { isAcceptableBypassDomain(normalizeBypassDomain(it)) }) { VpnError.InvalidBypassDomain }
 }
 
 /** Пакеты, которые реально применяются в текущем [TunnelPolicy.routingMode]. */

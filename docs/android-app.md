@@ -98,7 +98,7 @@ Intent-протокол (`companion`): `ACTION_CONNECT` (`EXTRA_SESSION_ID`, `EX
 | `routing` | `RoutingRoute` / `RoutingViewModel` | Режим (весь трафик / только выбранные / все, кроме выбранных) и приложения для него; у каждого режима свой список, переключение ничего не стирает; сохраняемые наборы; после сохранения при активном VPN — кнопка «Переподключить» |
 | `dns` | `DnsRoute` / `DnsViewModel` | System DNS / DoH, пресеты (Cloudflare, Google, Quad9, AdGuard), локальные домены, проверка доступности |
 | `dns/apps` | `DnsAppsRoute` / `DnsViewModel` | Приложения с системным DNS |
-| `settings` | `SettingsRoute` / `SettingsViewModel` | Автозапуск, восстановление, недоверенный Wi-Fi, доверенные сети, health-check, переход в системные VPN-настройки (Kill Switch) |
+| `settings` | `SettingsRoute` / `SettingsViewModel` | Автозапуск, восстановление, недоверенный Wi-Fi, доверенные сети, health-check, переход в системные VPN-настройки (Kill Switch), домены в обход (по одному в строке). Поле заполняется из политики и обновляется, пока его не редактируют. Ошибка сохранения видна на экране. Если туннель уже `Connected`, после записи предлагается «Переподключить» — само переподключение при сохранении не запускается |
 | `diagnostics` | `DiagnosticsRoute` / `DiagnosticsViewModel` | Состояние, версия, внешний IP (по кнопке), журнал, копирование/отправка отчёта |
 
 ViewModel не делают сетевых запросов и не трогают `Context`: проверки задержки и внешнего IP идут через `ConnectivityProbePort` (`platform/AndroidConnectivityProbe`), SSID — через `WifiInfoProvider`, журнал — через `EventLogStore`. `HomeViewModel` перечитывает активный профиль при любом изменении списка профилей (его меняют импорт, QR и удаление на других экранах). Список установленных приложений — `platform/InstalledAppsRepository` (кэш на время процесса, обновляется при открытии экрана), общий для маршрутизации и DNS.
@@ -108,7 +108,7 @@ ViewModel не делают сетевых запросов и не трогаю
 `UserErrorText` — исчерпывающий перевод `VpnError` в строки `strings.xml` (см. [glossary.md](glossary.md)); классификация исключений — в `shared` (`toVpnError`).
 
 ## Тесты androidApp
-- `src/test` (JVM): `storage/VaultTest` (в т.ч. миграции схемы и импорт старых настроек, очередь записи `AppPreferences`), `storage/ProfileSecretIntegrityTest`, `SessionConfigFileLifecycleTest`, `TileModelTest`, `DnsViewModelTest`, `RoutingDraftTest`, `AutomationDecisionsTest`, `ServiceStartDecisionsTest`, `TunnelWatchdogDecisionsTest`.
+- `src/test` (JVM): `storage/VaultTest` (в т.ч. миграции схемы и импорт старых настроек, очередь записи `AppPreferences`), `storage/ProfileSecretIntegrityTest`, `SessionConfigFileLifecycleTest`, `TileModelTest`, `DnsViewModelTest`, `SettingsViewModelTest`, `RoutingDraftTest`, `AutomationDecisionsTest`, `ServiceStartDecisionsTest`, `TunnelWatchdogDecisionsTest`.
 - `src/androidTest`: `VpnLifecycleInstrumentationTest` (начальный статус туннеля, удаление старого running-флага, константы action, `stopVpnAndAwait` в остановленном состоянии, замена секрета при upsert).
 
 ## Сборка/ProGuard

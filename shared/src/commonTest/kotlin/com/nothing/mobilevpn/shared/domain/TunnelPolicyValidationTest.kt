@@ -1,6 +1,7 @@
 package com.nothing.mobilecore.shared.domain
 
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -109,4 +110,40 @@ class TunnelPolicyValidationTest {
         assertTrue(TunnelPolicy(routingMode = RoutingMode.PER_APP_EXCLUDED).validate().isSuccess)
         assertFalse(TunnelPolicy(routingMode = RoutingMode.PER_APP_ALLOWED, excludedPackageNames = listOf("x")).validate().isSuccess)
     }
+
+    @Test
+    fun normalizeBypassDomains_trimsPrefixAndKeepsFirstOccurrence() {
+        assertEquals(
+            listOf("Example.com", "example.com", "b.com"),
+            normalizeBypassDomains(
+                listOf("  *.Example.com ", ".example.com", "", "   ", "*.", ".", "example.com", "b.com", "*.b.com"),
+            ),
+        )
+    }
+
+    @Test
+    fun validate_allowsEmptyBypassListAndNormalizedWildcard() {
+        assertTrue(TunnelPolicy(bypassDomains = emptyList()).validate().isSuccess)
+        assertTrue(TunnelPolicy(bypassDomains = listOf("*.Example.com", " .example.com ")).validate().isSuccess)
+        assertTrue(TunnelPolicy(bypassDomains = List(128) { "d$it.example" }).validate().isSuccess)
+        assertTrue(TunnelPolicy(bypassDomains = listOf("a".repeat(253))).validate().isSuccess)
+    }
+
+    @Test
+    fun validate_rejectsBlankGarbageIpAndTooManyBypassDomains() {
+        assertEquals(VpnError.InvalidBypassDomain, errorOf(listOf("")))
+        assertEquals(VpnError.InvalidBypassDomain, errorOf(listOf("   ")))
+        assertEquals(VpnError.InvalidBypassDomain, errorOf(listOf(".")))
+        assertEquals(VpnError.InvalidBypassDomain, errorOf(listOf("*.")))
+        assertEquals(VpnError.InvalidBypassDomain, errorOf(listOf("*.*.example.com")))
+        assertEquals(VpnError.InvalidBypassDomain, errorOf(listOf("bad domain")))
+        assertEquals(VpnError.InvalidBypassDomain, errorOf(listOf("ex_ample.com")))
+        assertEquals(VpnError.InvalidBypassDomain, errorOf(listOf("1.2.3.4")))
+        assertEquals(VpnError.InvalidBypassDomain, errorOf(listOf("*.8.8.8.8")))
+        assertEquals(VpnError.InvalidBypassDomain, errorOf(listOf("a".repeat(254))))
+        assertEquals(VpnError.TooManyBypassDomains, errorOf(List(129) { "d$it.example" }))
+    }
+
+    private fun errorOf(domains: List<String>): VpnError? =
+        TunnelPolicy(bypassDomains = domains).validate().exceptionOrNull()?.toVpnError()
 }

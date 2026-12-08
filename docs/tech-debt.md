@@ -59,7 +59,7 @@ Enum с мягким сериализатором (`WireEnums.kt`), единый
 - Миграция DataStore → EncryptedSharedPreferences с retry-маркером может быть удалена, когда не останется старых установок.
 
 ### 13. Конфигурация sing-box
-- ~~`block` outbound~~ — убран; конфиг сверен с deprecated-списком до 1.14. Ядро в AAR — `v1.14.3-extended-2.7.3`. TUN `stack` устареет в 1.15. Маршрутизации нет, кроме `hijack-dns` и `final=proxy`.
+- ~~`block` outbound~~ — убран; конфиг сверен с deprecated-списком до 1.14. Ядро в AAR — `v1.14.3-extended-2.7.3`. TUN `stack` устареет в 1.15. Маршрут: `hijack-dns`, `final=proxy` и, если задан `bypassDomains`, `sniff` и `domain_suffix` → `direct`.
 - Параметр `profile` в `buildTunInbound` не используется.
 - Клиент и текущий `libbox.aar` (`v1.14.3-extended-2.7.3`) описывают транспорты `tcp/ws/http/grpc/httpupgrade/quic/xhttp/mkcp`, mux и `packet_encoding`. Hysteria2, TUIC, WireGuard и соседние схемы ссылкой не разбираются.
 - Конфиг строится руками через `buildJsonObject`; рассмотреть типизированные модели сериализации.

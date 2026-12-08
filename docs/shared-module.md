@@ -30,12 +30,15 @@
 | `dnsMode` | `SYSTEM` | `SYSTEM` (локальный резолвер Android) или `DOH` |
 | `dohServer` / `dohPath` / `dohSni` | `1.1.1.1` / `/dns-query` / `cloudflare-dns.com` | параметры DoH |
 | `localDnsDomains` | `[]` | суффиксы доменов, резолвимые системным DNS даже в режиме DoH (≤128) |
+| `bypassDomains` | `[]` | суффиксы, соединения к которым и к поддоменам идут в `direct` (≤128). Пустой список допустим. Не заменяет `localDnsDomains` |
 | `systemDnsPackageNames` | `[]` | приложения, чьи DNS-запросы идут в системный DNS (≤4096) |
 | `singleConnectAttempt` (в JSON — `failClosed`) | `true` | `true` → одна попытка подключения, без повторов; **не** системный Kill Switch |
 | `singBoxLogLevel: SingBoxLogLevel` | `INFO` | `trace/debug/info/warn/error` |
 | `tunStack: TunStack` | `MIXED` | `mixed/system/gvisor` |
 
-`TunnelPolicy.validate(): Result<Unit>` — единственная точка валидации; ошибки — `VpnError` (`invalid_mtu`, `invalid_tun_ipv4_cidr`, `per_app_requires_packages`, `invalid_doh_server`, `invalid_doh_path`, `invalid_doh_sni_for_ip`, `invalid_package_name`, `too_many_packages`, `too_many_local_dns_domains`, `invalid_local_dns_domain`). Уровень журнала и стек TUN проверяет тип. Для IP-адреса DoH-сервера SNI обязателен.
+`normalizeBypassDomain` / `normalizeBypassDomains` — общая нормализация (trim, один префикс `*.`, ведущие точки, без смены регистра; пустые отбрасываются, порядок первого вхождения сохраняется). `bypassDomainsFromInput` — то же плюс отказ: длина элемента >253, шаблон `^[a-zA-Z0-9.-]+$`, IP, список >128. `validate()` проверяет уже хранимый список той же нормализацией каждого элемента: пустая строка в хранилище — ошибка, а не тихое отбрасывание.
+
+`TunnelPolicy.validate(): Result<Unit>` — единственная точка валидации; ошибки — `VpnError` (`invalid_mtu`, `invalid_tun_ipv4_cidr`, `per_app_requires_packages`, `invalid_doh_server`, `invalid_doh_path`, `invalid_doh_sni_for_ip`, `invalid_package_name`, `too_many_packages`, `too_many_local_dns_domains`, `invalid_local_dns_domain`, `invalid_bypass_domain`, `too_many_bypass_domains`). Уровень журнала и стек TUN проверяет тип. Для IP-адреса DoH-сервера SNI обязателен.
 
 ### `VpnSessionState`
 `Disconnected | Connecting | Recovering(attempt, maxAttempts) | Connected | Disconnecting | Error(error: VpnError)`.

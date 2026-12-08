@@ -27,6 +27,7 @@ class AppViewModelFactory(private val graph: NothingVpnGraph) : ViewModelProvide
             graph.wifiInfo,
             graph.appUpdates,
             BuildConfig.VERSION_NAME,
+            graph.sessionController,
         )
         DiagnosticsViewModel::class.java -> DiagnosticsViewModel(graph.sessionController, graph.tunnelStatsMonitor, graph.connectivityProbe, graph.eventLog)
         else -> error("Unknown ViewModel: ${modelClass.name}")

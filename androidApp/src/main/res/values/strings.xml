@@ -19,6 +19,7 @@
     <string name="user_error_select_profile">Сначала выберите активный профиль.</string>
     <string name="user_error_no_reachable_profile">Ни один профиль не ответил. Проверьте сеть.</string>
     <string name="user_error_local_dns_domains">Проверьте список локальных DNS-доменов.</string>
+    <string name="user_error_bypass_domains">Проверьте список доменов в обход.</string>
     <string name="user_error_vpn_permission">Нет разрешения VPN. Откройте приложение и разрешите VPN.</string>
     <string name="user_error_vpn_start_failed">Не удалось запустить VPN. Попробуйте снова.</string>
     <string name="user_error_vpn_stop_failed">Не удалось корректно остановить VPN. Попробуйте снова.</string>
@@ -289,6 +290,8 @@
     <string name="routing_saved_reconnect">Сохранено. Новые правила применятся после переподключения.</string>
     <string name="action_reconnect">Переподключить</string>
     <string name="settings_section_network">Сеть</string>
+    <string name="settings_bypass_domains_label">Домены в обход</string>
+    <string name="settings_bypass_domains_hint">По одному в строке, с поддоменами</string>
     <string name="settings_section_connection">Подключение</string>
     <string name="home_add_profile">Добавить профиль</string>
     <string name="home_no_profiles">Профилей пока нет. Добавьте ссылку vless:// или отсканируйте QR-код.</string>
