@@ -24,7 +24,7 @@
 - `proxy` — `selector` с единственным `proxy-node` (нужен, чтобы `urlTest("proxy")` из `LibboxProxyProbe` тестировал настоящий исходящий канал).
 - `direct`. Устаревший special outbound `block` (удалён в 1.13) не генерируется — блокировка при необходимости делается правилом с `"action": "reject"`; проверяет `compile_hasNoLegacySpecialOutbounds`.
 
-**TLS** (`security != none`): `enabled`, `server_name = sni ?: host`, `alpn`, поля `tlsExtras`. `utls.enabled` пишется для Reality всегда, даже без `fp`; имя отпечатка пишется только если оно задано (ядро само берёт chrome). `reality.public_key` обязателен, `short_id` — только если не пуст. ECH вместе с Reality и spoof вместе с Reality отвергаются до записи JSON.
+**TLS** (`security != none`): `enabled`, `server_name = sni ?: host`, `alpn`, поля `tlsExtras`. `utls.enabled` пишется для Reality всегда, даже без `fp`; имя отпечатка пишется только если оно задано (ядро само берёт chrome). `reality.public_key` обязателен, `short_id` — только если не пуст. ECH вместе с Reality и spoof вместе с Reality отвергаются до записи JSON. Строка `ech` из ссылки хранится в профиле и возвращается в ссылку, в JSON ядра не пишется: с блоком `ech` это ядро на uTLS сбрасывает соединение, без него тот же профиль подключается (`common/tls/utls_client.go`).
 
 **Transport**: `tcp` → нет блока; `ws` и `httpupgrade` → path и Host; `http` → host/path/method; `grpc` → `service_name`; `quic` → `{type: quic}`; `kcp` → `{type: mkcp}` только с заданными полями; `xhttp` → блок ниже. `multiplex` пишется, если блок включён или в нём есть поля.
 

@@ -258,7 +258,7 @@ class SingBoxConfigCompilerTest {
                         maxVersion = "1.3",
                         cipherSuites = listOf("TLS_AES_128_GCM_SHA256"),
                         curvePreferences = listOf("X25519"),
-                        echConfig = listOf("example-ech"),
+                        echConfig = listOf("-----BEGIN ECH CONFIGS-----\nQUJD\n-----END ECH CONFIGS-----"),
                     ),
                 ),
                 policy,
@@ -268,7 +268,7 @@ class SingBoxConfigCompilerTest {
         assertEquals("1.3", tls["max_version"]!!.jsonPrimitive.content)
         assertEquals("TLS_AES_128_GCM_SHA256", tls["cipher_suites"]!!.jsonArray.first().jsonPrimitive.content)
         assertEquals("X25519", tls["curve_preferences"]!!.jsonArray.first().jsonPrimitive.content)
-        assertEquals("example-ech", tls["ech"]!!.jsonObject["config"]!!.jsonArray.first().jsonPrimitive.content)
+        assertNull(tls["ech"])
 
         val ws = outbound(
             compiler.compile(
@@ -374,6 +374,50 @@ class SingBoxConfigCompilerTest {
         val actions = root["route"]!!.jsonObject["rules"]!!.jsonArray.map { it.jsonObject["action"]!!.jsonPrimitive.content }
         assertEquals(listOf("sniff", "hijack-dns", "route"), actions)
     }
+
+    @Test
+    fun compile_linkEchIsNotWrittenNextToUtls() {
+        val b64 = "dGVzdA=="
+        val tls = outbound(
+            SingBoxConfigCompiler().compile(
+                profile.copy(
+                    fingerprint = "chrome",
+                    alpn = listOf("http/1.1"),
+                    tlsExtras = TlsExtras(echConfig = listOf(b64)),
+                ),
+                policy,
+            ).getOrThrow(),
+        )["tls"]!!.jsonObject
+        assertNull(tls["ech"])
+        assertEquals("chrome", tls["utls"]!!.jsonObject["fingerprint"]!!.jsonPrimitive.content)
+        assertEquals(listOf("http/1.1"), tls["alpn"]!!.jsonArray.map { it.jsonPrimitive.content })
+
+        assertNull(tlsOf(listOf("ech-name.example+https://dns.example/dns-query"))["ech"])
+        assertNull(tlsOf(listOf("https://dns.example/dns-query"))["ech"])
+        assertNull(tlsOf(listOf("example-ech"))["ech"])
+        assertNull(tlsOf(listOf("-----BEGIN ECH CONFIGS-----\nQUJD\n-----END ECH CONFIGS-----"))["ech"])
+    }
+
+    @Test
+    fun compile_parsedVlessEchStaysOutOfJsonAndInExport() {
+        val b64 = "dGVzdA=="
+        val link = "vless://12345678-1234-4123-8123-123456789abc@ech.example:443" +
+            "?encryption=none&security=tls&type=tcp&fp=chrome&ech=$b64"
+        val parsed = VlessLinkParser.parse(link)
+        assertEquals(listOf(b64), parsed.tlsExtras.echConfig)
+        val tls = outbound(SingBoxConfigCompiler().compile(parsed, policy).getOrThrow())["tls"]!!.jsonObject
+        assertNull(tls["ech"])
+        assertEquals("chrome", tls["utls"]!!.jsonObject["fingerprint"]!!.jsonPrimitive.content)
+        val exported = VlessLinkFormatter.format(parsed)
+        assertEquals(listOf(b64), VlessLinkParser.parse(exported).tlsExtras.echConfig)
+    }
+
+    private fun tlsOf(stored: List<String>, source: VlessProfile = profile) = outbound(
+        SingBoxConfigCompiler().compile(
+            source.copy(security = VlessSecurity.TLS, tlsExtras = source.tlsExtras.copy(echConfig = stored)),
+            policy,
+        ).getOrThrow(),
+    )["tls"]!!.jsonObject
 
     private fun compiled(tunnelPolicy: TunnelPolicy) =
         Json.parseToJsonElement(SingBoxConfigCompiler().compile(profile, tunnelPolicy).getOrThrow()).jsonObject

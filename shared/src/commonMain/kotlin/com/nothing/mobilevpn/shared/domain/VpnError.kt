@@ -159,7 +159,8 @@ fun Throwable.toVpnError(): VpnError {
 private fun classifyCoreMessage(message: String): VpnError = when {
     message.contains("missing vpn permission", true) ||
         message.contains("not prepared or is revoked", true) -> VpnError.VpnPermissionMissing
-    message.contains("tls", true) || message.contains("certificate", true) || message.contains("reality", true) ->
+    message.contains("tls", true) || message.contains("certificate", true) ||
+        message.contains("reality", true) || message.contains("ech", true) ->
         VpnError.CoreTlsFailed
     message.contains("dns", true) || message.contains("resolve", true) -> VpnError.CoreDnsFailed
     message.contains("timeout", true) || message.contains("connect", true) -> VpnError.CoreServerUnreachable

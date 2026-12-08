@@ -188,10 +188,11 @@ class SingBoxConfigCompiler : SingBoxConfigCompilerPort {
         extras.spoof?.let { put("spoof", JsonPrimitive(it)) }
         extras.spoofMethod?.let { put("spoof_method", JsonPrimitive(it)) }
         extras.handshakeTimeout?.let { put("handshake_timeout", JsonPrimitive(it)) }
-        if (extras.echConfig.isNotEmpty() || !extras.echConfigPath.isNullOrBlank() || !extras.echQueryServerName.isNullOrBlank()) {
+        // Строка ech из ссылки (echConfig) в JSON не пишется: с блоком ech ядро на uTLS
+        // сбрасывает соединение (common/tls/utls_client.go, SetECHConfigList).
+        if (!extras.echConfigPath.isNullOrBlank() || !extras.echQueryServerName.isNullOrBlank()) {
             put("ech", buildJsonObject {
                 put("enabled", JsonPrimitive(true))
-                if (extras.echConfig.isNotEmpty()) put("config", jsonStringArray(extras.echConfig))
                 extras.echConfigPath?.let { put("config_path", JsonPrimitive(it)) }
                 extras.echQueryServerName?.let { put("query_server_name", JsonPrimitive(it)) }
             })

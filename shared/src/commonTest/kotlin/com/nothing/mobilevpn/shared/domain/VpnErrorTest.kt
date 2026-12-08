@@ -38,6 +38,7 @@ class VpnErrorTest {
     @Test
     fun coreMessages_areClassifiedByText() {
         assertEquals(VpnError.CoreTlsFailed, Exception("tls: handshake failure").toVpnError())
+        assertEquals(VpnError.CoreTlsFailed, Exception("invalid ECH configs pem").toVpnError())
         assertEquals(VpnError.CoreDnsFailed, Exception("lookup example.com: dns error").toVpnError())
         assertEquals(VpnError.CoreServerUnreachable, Exception("dial tcp: i/o timeout").toVpnError())
         assertEquals(VpnError.Unknown, Exception("something odd").toVpnError())
