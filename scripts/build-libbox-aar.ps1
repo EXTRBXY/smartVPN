@@ -4,9 +4,12 @@
 # В Windows в cmd/internal/build_shared/sdk.go должен быть корректный разделитель PATH для NDK.
 # По умолчанию только arm64 (как сейчас в репозитории): все ABI увеличили бы APK примерно вчетверо.
 # Все ABI: -Platform android
+# По умолчанию -Slim: без Tailscale/Naive/WireGuard/OpenVPN и т.п. — заметно меньше libbox.so.
+# Полный SFA-набор тегов: -Slim:$false
 param(
     [string]$SingBoxRoot = $env:SINGBOX_ROOT,
-    [string]$Platform = "android/arm64"
+    [string]$Platform = "android/arm64",
+    [switch]$Slim = $true
 )
 
 $ErrorActionPreference = "Stop"
@@ -45,7 +48,9 @@ try {
     # Остатки прерванной сборки ломают gomobile ("go_libboxmain.go: The file exists").
     if (Test-Path "build") { Remove-Item -Recurse -Force "build" }
     $ErrorActionPreference = "Continue"
-    go run ./cmd/internal/build_libbox -target android -platform $Platform 2>&1 | ForEach-Object { "$_" }
+    $slimArgs = @()
+    if ($Slim) { $slimArgs += "-slim" }
+    go run ./cmd/internal/build_libbox -target android -platform $Platform @slimArgs 2>&1 | ForEach-Object { "$_" }
     $goExit = $LASTEXITCODE
     $ErrorActionPreference = "Stop"
     if ($goExit -ne 0) { Write-Error "build_libbox завершился с кодом $goExit" }

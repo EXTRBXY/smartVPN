@@ -19,7 +19,7 @@ UUID профиля и параметры Reality (`pbk`, `sid`); адрес с�
 | Уведомления ядра | Открытие URL только `https` и не localhost/`.local`/private/link-local/CGNAT/loopback | `NothingVpnService.isSafeNotificationUrl` |
 | Сетевой трафик приложения | Cleartext запрещён | `network_security_config.xml` |
 | Резервное копирование | Отключено | `allowBackup=false`, пустые rules |
-| Release | `isDebuggable=false`, R8; подпись release-ключом из env (`RELEASE_STORE_FILE/PASSWORD`, `RELEASE_KEY_ALIAS/PASSWORD`); без них release не подписан. `localRelease` — подпись debug-ключом, только для локальной установки | `androidApp/build.gradle.kts` |
+| Release | `isDebuggable=false`, R8 + shrinkResources, `abiFilters=arm64-v8a`, strict keep-rules; подпись release-ключом из env (`RELEASE_STORE_FILE/PASSWORD`, `RELEASE_KEY_ALIAS/PASSWORD`); без них release не подписан. `localRelease` — подпись debug-ключом, только для локальной установки | `androidApp/build.gradle.kts` |
 | Рабочие каталоги ядра | Внутреннее хранилище (`filesDir/runtime`) | `LibboxAndroidBootstrap` |
 | Защита сокетов ядра | `protect(fd)` через `autoDetectInterfaceControl` и `bindInterfaceControl` — трафик ядра не заворачивается обратно в туннель | `NothingVpnService` |
 | Обновления | `GET` последнего релиза GitHub; скачивание APK только https и с allowlist хостов GitHub, мимо своего VPN; установка через системный установщик | `platform/update/`, [release.md](release.md) |

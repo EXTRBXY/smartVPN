@@ -22,5 +22,10 @@
     kotlinx.serialization.KSerializer serializer(...);
 }
 -keep,includedescriptorclasses class com.nothing.mobilecore.shared.**$$serializer { *; }
--keep class com.nothing.mobilecore.shared.domain.** { *; }
--keep class com.nothing.mobilecore.shared.application.** { *; }
+
+# Serializable-модели и enum VpnError нужны после R8; остальной shared может сжиматься.
+-keep class com.nothing.mobilecore.shared.domain.VpnError { *; }
+-keep class com.nothing.mobilecore.shared.domain.VpnException { *; }
+-keep class com.nothing.mobilecore.shared.domain.ProfileCheck { *; }
+-keep @kotlinx.serialization.Serializable class com.nothing.mobilecore.shared.domain.** { *; }
+-keep class * implements com.nothing.mobilecore.shared.domain.WireValue { *; }

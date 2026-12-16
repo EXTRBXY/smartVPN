@@ -6,7 +6,7 @@
 - Для iOS-таргетов `shared` нужен macOS; на Windows они пропускаются (`kotlin.native.ignoreDisabledTargets=true`).
 
 ## Версии и параметры (`gradle.properties`, `build.gradle.kts`)
-AGP 9.2.1 · Kotlin 2.2.10 (+compose и serialization плагины) · compileSdk 37 · targetSdk 35 · minSdk 26 (в `gradle.properties`) · JVM 17 · `org.gradle.jvmargs=-Xmx3g` · `versionCode`/`versionName` — в `androidApp/build.gradle.kts` (сейчас 1.1.0 / 8). Публикация подписанного APK — [release.md](release.md).
+AGP 9.2.1 · Kotlin 2.2.10 (+compose и serialization плагины) · compileSdk 37 · targetSdk 35 · minSdk 26 (в `gradle.properties`) · JVM 17 · `org.gradle.jvmargs=-Xmx3g` · `versionCode`/`versionName` — в `androidApp/build.gradle.kts` (сейчас 1.1.1 / 9). Публикация подписанного APK — [release.md](release.md).
 
 ## Команды
 
@@ -28,14 +28,14 @@ AGP 9.2.1 · Kotlin 2.2.10 (+compose и serialization плагины) · compile
 ## Сборка libbox.aar
 `scripts/build-libbox-aar.ps1`:
 - Требует Go, gomobile (SagerNet), JDK 17 (`JAVA_HOME`), `ANDROID_HOME`, NDK 28.x; клон sing-box в `<родитель mobileVPN>/_deps/sing-box` (или `-SingBoxRoot` / `$env:SINGBOX_ROOT`).
-- Выполняет `go run ./cmd/internal/build_libbox -target android` в дереве sing-box и копирует `libbox.aar` в `androidApp/libs/`.
+- Выполняет `go run ./cmd/internal/build_libbox -target android -slim` в дереве sing-box и копирует `libbox.aar` в `androidApp/libs/`. Флаг `-slim` (по умолчанию в скрипте) оставляет теги `with_gvisor,with_quic,with_utls,with_low_memory` (+ linkname); без Tailscale/Naive(cronet)/WireGuard/OpenVPN/Clash API и т.п. Полный набор SFA: `-Slim:$false`.
 - На Windows в `cmd/internal/build_shared/sdk.go` нужен корректный разделитель PATH для NDK (указано в комментарии скрипта).
 - По умолчанию собирается только `android/arm64` (`-Platform android` — все ABI, APK вырастет примерно вчетверо). Перед сборкой каталог `build/` в дереве sing-box очищается: остатки прерванной сборки ломают gomobile.
 - Не запускайте сборку через `cmd /c`: cmd.exe добавляет в окружение переменные вида `=D:=D:\...`, на которых gomobile падает.
 - Скрипт работает в Windows PowerShell 5.1 (pwsh не нужен); прогресс `go` в stderr не считается ошибкой — успех определяется по коду выхода.
 - AAR собирается из того же дерева, что и SFA; совместимость API (`CommandServer`, `PlatformInterface`, `TunOptions`, …) зависит от версии ядра — при обновлении ядра сверять `experimental/libbox/ffi.json`.
 
-Текущий `libbox.aar` (~34 МБ, arm64) лежит в репозитории. Это `shtorm-7/sing-box-extended` `v1.14.3-extended-2.7.3`: официальный тег 1.14.3 не содержит транспорт `xhttp`. Контракт `CommandServerHandler` и `CommandClientHandler` совпадает с 1.14.3; в `PlatformInterface` один добавленный метод — `bindInterfaceControl`. На Windows перед сборкой в `cmd/internal/build_shared/sdk.go` нужен разделитель `PATH` через `os.PathListSeparator`, а для `with_naive_outbound` — `CGO_LDFLAGS_ALLOW=-l:.*` (скрипт выставляет его сам). Сборка зовёт gomobile с Android API 24, поэтому в SDK нужен `platforms;android-24` и NDK 28.x. При переходе с 1.14.0-alpha на 1.14.3 изменился Android-API: в `PlatformInterface` добавились методы для оболочки/SSH/SFTP, моста, соседей, `registerMyInterface`, `tailscaleHostname`, `cancelNotification`, убран `systemCertificates`; в `CommandServerHandler` — `connectSSHAgent`; `TunOptions.getDNSServerAddress` стал списком. Функции, которым в официальном клиенте нужен root, у нас объявлены неподдерживаемыми.
+Текущий `libbox.aar` (~19 МБ, arm64, slim-теги) лежит в репозитории. Это `shtorm-7/sing-box-extended` `v1.14.3-extended-2.7.3`: официальный тег 1.14.3 не содержит транспорт `xhttp`. Контракт `CommandServerHandler` и `CommandClientHandler` совпадает с 1.14.3; в `PlatformInterface` один добавленный метод — `bindInterfaceControl`. На Windows перед сборкой в `cmd/internal/build_shared/sdk.go` нужен разделитель `PATH` через `os.PathListSeparator`; для полной (не-slim) сборки с `with_naive_outbound` — `CGO_LDFLAGS_ALLOW=-l:.*` (скрипт выставляет его сам). Сборка зовёт gomobile с Android API 24, поэтому в SDK нужен `platforms;android-24` и NDK 28.x. При переходе с 1.14.0-alpha на 1.14.3 изменился Android-API: в `PlatformInterface` добавились методы для оболочки/SSH/SFTP, моста, соседей, `registerMyInterface`, `tailscaleHostname`, `cancelNotification`, убран `systemCertificates`; в `CommandServerHandler` — `connectSSHAgent`; `TunOptions.getDNSServerAddress` стал списком. Функции, которым в официальном клиенте нужен root, у нас объявлены неподдерживаемыми.
 
 ## CI (`.github/workflows/ci.yml`)
 Триггеры: PR, push в `main`/`master`.

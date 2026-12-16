@@ -33,8 +33,8 @@ android {
         applicationId = providers.gradleProperty("app.applicationId").get()
         minSdk = providers.gradleProperty("android.minSdk").get().toInt()
         targetSdk = providers.gradleProperty("android.targetSdk").get().toInt()
-        versionCode = 8
-        versionName = "1.1.0"
+        versionCode = 9
+        versionName = "1.1.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -71,11 +71,17 @@ android {
             // Рядом с релизом: com.nothing.mobilecore.debug, свои данные и своя подпись.
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
+            // Эмулятор/CI могут подмешивать x86_64 libbox.so — abiFilters здесь не режем.
         }
         release {
             isDebuggable = false
             isMinifyEnabled = true
             isShrinkResources = true
+            // Только arm64: libbox.aar и продукт рассчитаны на него; x86*.so из AndroidX не тащим.
+            ndk {
+                abiFilters.clear()
+                abiFilters += "arm64-v8a"
+            }
             signingConfigs.findByName("release")?.let { signingConfig = it }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -99,7 +105,26 @@ android {
     }
     packaging {
         jniLibs {
+            // Сжатые .so в APK → меньше файл для GitHub/sideload; на устройстве распаковываются.
             useLegacyPackaging = true
+        }
+        resources {
+            excludes += setOf(
+                "META-INF/LICENSE",
+                "META-INF/LICENSE.txt",
+                "META-INF/LICENSE.md",
+                "META-INF/LICENSE-notice.md",
+                "META-INF/NOTICE",
+                "META-INF/NOTICE.txt",
+                "META-INF/NOTICE.md",
+                "META-INF/AL2.0",
+                "META-INF/LGPL2.1",
+                "META-INF/*.version",
+                "META-INF/androidx/**",
+                "META-INF/kotlinx_**/kotlinx_**.version",
+                "DebugProbesKt.bin",
+                "kotlin-tooling-metadata.json",
+            )
         }
     }
 }

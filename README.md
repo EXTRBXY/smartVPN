@@ -8,13 +8,13 @@ Android-first мобильный VPN-клиент с архитектурным 
 
 ## Текущее состояние
 
-Версия **1.1.0** (`versionName` в `androidApp/build.gradle.kts`), ядро sing-box **1.14.3-extended-2.7.3** (встроенный `libbox.aar`, только arm64). Android: minSdk 26, targetSdk 35, сборка под SDK 37. Интерфейс на русском и английском. Обновления — из GitHub Releases, см. [docs/release.md](docs/release.md).
+Версия **1.1.1** (`versionName` в `androidApp/build.gradle.kts`), ядро sing-box **1.14.3-extended-2.7.3** (встроенный `libbox.aar`, только arm64). Android: minSdk 26, targetSdk 35, сборка под SDK 37. Интерфейс на русском и английском. Обновления — из GitHub Releases, см. [docs/release.md](docs/release.md).
 
 ## Структура проекта
 
 - `androidApp` — Android приложение и platform-адаптеры (`VpnService`, runtime, permissions).
 - `shared` — Kotlin Multiplatform shared-логика (`domain` + `application`).
-- `androidApp/libs/libbox.aar` — нативная обёртка sing-box (libbox), лежит в репозитории; пересобирается `scripts/build-libbox-aar.ps1` (см. [docs/build-and-test.md](docs/build-and-test.md)).
+- `androidApp/libs/libbox.aar` — нативная обёртка sing-box (libbox), slim-сборка arm64 (~19 МБ), лежит в репозитории; пересобирается `scripts/build-libbox-aar.ps1` (см. [docs/build-and-test.md](docs/build-and-test.md)).
 
 ## Что сделать вручную (обязательно)
 

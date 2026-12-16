@@ -79,7 +79,7 @@ Enum с мягким сериализатором (`WireEnums.kt`), единый
 
 ### 17. Мусор и артефакты в git
 - ~~`assets/singbox/arm64-v8a/sing-box` (≈58 МБ), `sing-box-1.13.9-android-arm64/`, `.kotlin/metadata/`~~ — удалены; лицензия sing-box перенесена в `third_party/sing-box/LICENSE`, `.kotlin/` в `.gitignore`. Бинарник остаётся в истории git (≈58 МБ при клоне) — чистить историю только отдельным решением.
-- `androidApp/libs/libbox.aar` (≈40 МБ) закоммичен, хотя README пишет «не коммитится без артефакта». Определиться: Git LFS / релизные артефакты / сборка в CI.
+- `androidApp/libs/libbox.aar` (≈19 МБ, slim) закоммичен, хотя README пишет «не коммитится без артефакта». Определиться: Git LFS / релизные артефакты / сборка в CI.
 - ~~`cursor_.md`~~ — перенесён в `docs/history/`.
 
 ### 18. Гигиена кода

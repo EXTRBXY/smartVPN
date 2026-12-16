@@ -111,5 +111,5 @@ ViewModel не делают сетевых запросов и не трогаю
 - `src/test` (JVM): `storage/VaultTest` (в т.ч. миграции схемы и импорт старых настроек, очередь записи `AppPreferences`), `storage/ProfileSecretIntegrityTest`, `SessionConfigFileLifecycleTest`, `TileModelTest`, `DnsViewModelTest`, `SettingsViewModelTest`, `RoutingDraftTest`, `AutomationDecisionsTest`, `ServiceStartDecisionsTest`, `TunnelWatchdogDecisionsTest`.
 - `src/androidTest`: `VpnLifecycleInstrumentationTest` (начальный статус туннеля, удаление старого running-флага, константы action, `stopVpnAndAwait` в остановленном состоянии, замена секрета при upsert).
 
-## Сборка/ProGuard
-`proguard-rules.pro` сохраняет `io.nekohasekai.libbox.**`, native-методы, сериализаторы и `shared.domain/application`. `packaging.jniLibs.useLegacyPackaging = true`.
+## Сборка/ProGuard / размер APK
+`release` / `localRelease`: R8 (`isMinifyEnabled` + `proguard-android-optimize.txt`), `isShrinkResources`, `ndk.abiFilters = arm64-v8a`, `android.r8.strictFullModeForKeepRules=true`. `proguard-rules.pro` сохраняет `io.nekohasekai.libbox.**`, native-методы, kotlinx-сериализаторы и `@Serializable` / `WireValue` / `VpnError` в `shared.domain` (не весь `application`). `packaging.jniLibs.useLegacyPackaging = true` (сжатый `.so` в sideload-APK); из APK выкидываются META-INF license/notice. Ядро — slim-сборка `libbox.aar` (`scripts/build-libbox-aar.ps1 -Slim`).
