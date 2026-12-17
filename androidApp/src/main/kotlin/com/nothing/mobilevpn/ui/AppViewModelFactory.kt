@@ -16,8 +16,11 @@ import com.nothing.mobilecore.ui.settings.SettingsViewModel
 class AppViewModelFactory(private val graph: NothingVpnGraph) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T = when (modelClass) {
-        HomeViewModel::class.java -> HomeViewModel(graph.sessionController, graph.profileRepository, graph.appPreferences, graph.connectivityProbe, graph.tunnelStatsMonitor)
-        ImportViewModel::class.java -> ImportViewModel(graph.profileService)
+        HomeViewModel::class.java -> HomeViewModel(
+            graph.sessionController, graph.profileStore, graph.appPreferences,
+            graph.connectivityProbe, graph.tunnelStatsMonitor, graph.subscriptions,
+        )
+        ImportViewModel::class.java -> ImportViewModel(graph.profileService, graph.subscriptions)
         ProfileEditViewModel::class.java -> ProfileEditViewModel(graph.profileService, graph.profileRepository, graph.connectivityProbe)
         RoutingViewModel::class.java -> RoutingViewModel(graph.profileRepository, graph.appPreferences, graph.installedApps, graph.sessionController)
         DnsViewModel::class.java -> DnsViewModel(graph.profileRepository, graph.connectivityProbe, graph.installedApps)

@@ -7,15 +7,22 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
@@ -31,6 +38,8 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -53,6 +62,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.nothing.mobilecore.R
 import com.nothing.mobilecore.platform.TunnelStats
+import com.nothing.mobilecore.platform.subscriptions.SubscriptionGroup
 import com.nothing.mobilecore.shared.domain.RoutingMode
 import com.nothing.mobilecore.shared.domain.TunnelPolicy
 import com.nothing.mobilecore.shared.domain.TunnelStatus
@@ -60,6 +70,7 @@ import com.nothing.mobilecore.shared.domain.VlessProfile
 import com.nothing.mobilecore.shared.domain.VpnSessionState
 import com.nothing.mobilecore.ui.UserErrorText
 import java.util.Locale
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -79,6 +90,10 @@ internal fun HomeRoute(
     val resources = LocalResources.current
     val state by vm.sessionState.collectAsState()
     val profiles by vm.profileList.collectAsState()
+    val subscriptions by vm.subscriptionGroups.collectAsState()
+    var collapsedGroups by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    var detailsGroupId by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingSubscriptionDelete by remember { mutableStateOf<SubscriptionGroup?>(null) }
     val activeProfileId by vm.activeProfileId.collectAsState()
     val err by vm.lastError.collectAsState()
     val tunnelStatus by vm.tunnelStatus.collectAsState()
@@ -88,10 +103,10 @@ internal fun HomeRoute(
     val latencies = remember { mutableStateMapOf<String, String>() }
     var pendingExportId by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingSwitchId by rememberSaveable { mutableStateOf<String?>(null) }
-    var checkingFastest by rememberSaveable { mutableStateOf(false) }
+    var checkingFastest by remember { mutableStateOf(false) }
     var showErrorDetails by rememberSaveable { mutableStateOf(false) }
     var showAddMenu by remember { mutableStateOf(false) }
-    var profileActionStatus by rememberSaveable { mutableStateOf<String?>(null) }
+    val snackbarHost = remember { SnackbarHostState() }
     var clockNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val displayedProfiles = remember(profiles) {
         profiles.sortedWith(
@@ -100,6 +115,7 @@ internal fun HomeRoute(
                 .thenBy { it.name.lowercase(Locale.getDefault()) },
         )
     }
+    val profileGroups = remember(displayedProfiles) { displayedProfiles.groupBy { it.subscriptionId } }
     val activeProfile = profiles.firstOrNull { it.id == activeProfileId }
     val busy = state is VpnSessionState.Connected || state is VpnSessionState.Connecting || state is VpnSessionState.Recovering
 
@@ -110,11 +126,31 @@ internal fun HomeRoute(
         }
     }
 
+    fun toggleGroup(id: String) {
+        collapsedGroups = if (id in collapsedGroups) collapsedGroups - id else collapsedGroups + id
+    }
+
+    fun showProfileStatus(message: String) {
+        scope.launch { snackbarHost.showSnackbar(message) }
+    }
+
+    LaunchedEffect(profiles, pendingSwitchId) {
+        if (pendingSwitchId != null && profiles.none { it.id == pendingSwitchId }) pendingSwitchId = null
+    }
+
     fun selectProfile(id: String) {
-        if (state is VpnSessionState.Connected && id != activeProfileId) pendingSwitchId = id else vm.setActiveProfile(id)
+        if (id == activeProfileId) return
+        if (state is VpnSessionState.Connected) {
+            pendingSwitchId = id
+        } else if (state is VpnSessionState.Disconnected || state is VpnSessionState.Error) {
+            vm.setActiveProfile(id) { result ->
+                result.onFailure { showProfileStatus(UserErrorText.from(context, it)) }
+            }
+        }
     }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHost) },
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.app_name)) },
@@ -130,134 +166,195 @@ internal fun HomeRoute(
         },
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
-            Column(
-                modifier = Modifier
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             ) {
-                TunnelStatsCard(
-                    state = state,
-                    profileName = activeProfile?.name,
-                    stats = tunnelStats,
-                    durationMs = if (state is VpnSessionState.Connected) {
-                        val startedAt = (tunnelStatus as? TunnelStatus.Running)?.startedAtMillis ?: clockNow
-                        (clockNow - startedAt).coerceAtLeast(0)
-                    } else {
-                        0L
-                    },
-                    network = currentNetworkLabel(context),
-                    onToggle = { if (busy) vm.disconnect() else onPrepareVpnAndConnect { vm.connect() } },
-                )
-
-                err?.let {
-                    Text(
-                        stringResource(R.string.ui_error_prefix, UserErrorText.from(context, it)),
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = { onPrepareVpnAndConnect { vm.connect() } }) { Text(stringResource(R.string.action_retry)) }
-                        TextButton(onClick = { showErrorDetails = !showErrorDetails }) { Text(stringResource(R.string.action_details)) }
-                    }
-                    if (showErrorDetails) Text(it.code, style = MaterialTheme.typography.bodySmall)
-                }
-
-                RoutingCard(policy = policy, onClick = onRouting)
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        stringResource(R.string.home_profiles_count, profiles.size),
-                        style = MaterialTheme.typography.titleSmall,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (profiles.size > 1) {
-                        TextButton(
-                            onClick = {
-                                checkingFastest = true
-                                scope.launch {
-                                    vm.findFastestProfile().onSuccess { (id, latency) ->
-                                        selectProfile(id)
-                                        profileActionStatus = resources.getString(R.string.home_fastest_result, latency)
-                                    }.onFailure { profileActionStatus = resources.getString(R.string.home_fastest_none) }
-                                    checkingFastest = false
-                                }
+                item(key = "overview") {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        TunnelStatsCard(
+                            state = state,
+                            profileName = activeProfile?.name,
+                            stats = tunnelStats,
+                            durationMs = if (state is VpnSessionState.Connected) {
+                                val startedAt = (tunnelStatus as? TunnelStatus.Running)?.startedAtMillis ?: clockNow
+                                (clockNow - startedAt).coerceAtLeast(0)
+                            } else {
+                                0L
                             },
-                            enabled = !checkingFastest,
-                        ) {
-                            Text(stringResource(if (checkingFastest) R.string.home_fastest_checking else R.string.home_fastest_pick))
-                        }
-                    }
-                    Box {
-                        IconButton(onClick = { showAddMenu = true }) {
-                            Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.home_add_profile))
-                        }
-                        DropdownMenu(expanded = showAddMenu, onDismissRequest = { showAddMenu = false }) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.home_import)) },
-                                onClick = {
-                                    showAddMenu = false
-                                    onImport()
-                                },
+                            network = currentNetworkLabel(context),
+                            onToggle = { if (busy) vm.disconnect() else onPrepareVpnAndConnect { vm.connect() } },
+                        )
+
+                        err?.let {
+                            Text(
+                                stringResource(R.string.ui_error_prefix, UserErrorText.from(context, it)),
+                                color = MaterialTheme.colorScheme.error,
                             )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.home_scan_qr)) },
-                                onClick = {
-                                    showAddMenu = false
-                                    onScanQr()
-                                },
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TextButton(onClick = { onPrepareVpnAndConnect { vm.connect() } }) { Text(stringResource(R.string.action_retry)) }
+                                TextButton(onClick = { showErrorDetails = !showErrorDetails }) { Text(stringResource(R.string.action_details)) }
+                            }
+                            if (showErrorDetails) Text(it.code, style = MaterialTheme.typography.bodySmall)
+                        }
+
+                        RoutingCard(policy = policy, onClick = onRouting)
+
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                stringResource(R.string.home_profiles_count, profiles.size),
+                                style = MaterialTheme.typography.titleSmall,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (profiles.size > 1) {
+                                TextButton(
+                                    onClick = {
+                                        checkingFastest = true
+                                        scope.launch {
+                                            vm.findFastestProfile().onSuccess { (id, latency) ->
+                                                selectProfile(id)
+                                                showProfileStatus(resources.getString(R.string.home_fastest_result, latency))
+                                            }.onFailure { showProfileStatus(resources.getString(R.string.home_fastest_none)) }
+                                            checkingFastest = false
+                                        }
+                                    },
+                                    enabled = !checkingFastest,
+                                ) {
+                                    Text(stringResource(if (checkingFastest) R.string.home_fastest_checking else R.string.home_fastest_pick))
+                                }
+                            }
+                            Box {
+                                IconButton(onClick = { showAddMenu = true }) {
+                                    Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.home_add_profile))
+                                }
+                                DropdownMenu(expanded = showAddMenu, onDismissRequest = { showAddMenu = false }) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.home_import)) },
+                                        onClick = {
+                                            showAddMenu = false
+                                            onImport()
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.home_scan_qr)) },
+                                        onClick = {
+                                            showAddMenu = false
+                                            onScanQr()
+                                        },
+                                    )
+                                }
+                            }
+                        }
+
+                        if (profiles.isEmpty()) {
+                            Text(
+                                stringResource(R.string.home_no_profiles),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = onImport, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.home_import)) }
+                                OutlinedButton(onClick = onScanQr, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.home_scan_qr)) }
+                            }
+                        }
+
+                    }
+                }
+
+                val manual = profileGroups[null].orEmpty()
+                val manualExpanded = "local" !in collapsedGroups
+                if (manual.isNotEmpty()) item(key = "local-profiles") {
+                    Row(
+                        Modifier.padding(top = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            stringResource(R.string.subscription_local_group),
+                            style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (subscriptions.isNotEmpty()) IconButton(onClick = { toggleGroup("local") }) {
+                            Icon(
+                                if (manualExpanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                                contentDescription = stringResource(
+                                    if (manualExpanded) R.string.subscription_hide else R.string.subscription_show,
+                                ),
                             )
                         }
                     }
                 }
-
-                if (profiles.isEmpty()) {
-                    Text(
-                        stringResource(R.string.home_no_profiles),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = onImport, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.home_import)) }
-                        OutlinedButton(onClick = onScanQr, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.home_scan_qr)) }
-                    }
-                }
-
-                displayedProfiles.forEach { p ->
-                    ProfileCard(
-                        profile = p,
-                        isActive = p.id == activeProfileId,
-                        latency = latencies[p.id],
-                        onSelect = { selectProfile(p.id) },
-                        onToggleFavorite = { vm.setProfileFavorite(p.id, !p.favorite) },
-                        onEdit = { onEditProfile(p.id) },
-                        onLatency = {
-                            latencies[p.id] = resources.getString(R.string.status_checking)
-                            scope.launch {
-                                latencies[p.id] = vm.testProfileLatency(p.id).fold(
-                                    onSuccess = { resources.getString(R.string.latency_ms, it) },
-                                    onFailure = { resources.getString(R.string.status_unreachable) },
-                                )
-                            }
-                        },
-                        onDuplicate = {
-                            vm.duplicateProfile(p.id, { resources.getString(R.string.profile_copy_name, it) }) { result ->
-                                profileActionStatus = resources.getString(
-                                    if (result.isSuccess) R.string.home_duplicate_done else R.string.home_duplicate_failed,
-                                )
-                            }
-                        },
+                if (manualExpanded || subscriptions.isEmpty()) items(manual, key = { it.id }) { p ->
+                    Spacer(Modifier.height(12.dp))
+                    ProfileCardForList(p, activeProfileId, latencies, scope, vm, ::selectProfile, onEditProfile,
+                        onStatus = ::showProfileStatus,
                         onShare = { pendingExportId = p.id },
                     )
                 }
 
-                profileActionStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                for (subscription in subscriptions) {
+                    val id = subscription.id
+                    val expanded = id !in collapsedGroups
+                    val members = profileGroups[id].orEmpty()
+                    item(key = "subscription-$id") {
+                        Spacer(Modifier.height(12.dp))
+                        SubscriptionGroupHeader(
+                            group = subscription,
+                            expanded = expanded,
+                            containsActive = activeProfile?.subscriptionId == id,
+                            hasRows = members.isNotEmpty(),
+                            onToggle = { toggleGroup(id) },
+                            onRefresh = {
+                                vm.refreshSubscription(id) { result ->
+                                    showProfileStatus(result.fold(
+                                        onSuccess = { resources.getString(R.string.subscription_imported, it.accepted, it.skipped) },
+                                        onFailure = { UserErrorText.from(context, it) },
+                                    ))
+                                }
+                            },
+                            onDetails = { detailsGroupId = id },
+                            onDelete = { pendingSubscriptionDelete = subscription },
+                        )
+                    }
+                    if (expanded) itemsIndexed(members, key = { _, profile -> profile.id }) { index, p ->
+                        ProfileCardForList(p, activeProfileId, latencies, scope, vm, ::selectProfile, onEditProfile,
+                            isLastInSubscription = index == members.lastIndex,
+                            onStatus = ::showProfileStatus,
+                            onShare = { pendingExportId = p.id },
+                        )
+                    }
+                }
             }
 
             if (state is VpnSessionState.Connecting || state is VpnSessionState.Recovering) {
                 LinearProgressIndicator(Modifier.align(Alignment.TopCenter).fillMaxWidth())
             }
         }
+    }
+
+    subscriptions.firstOrNull { it.id == detailsGroupId }?.let {
+        SubscriptionDetailsDialog(it, onClose = { detailsGroupId = null })
+    }
+
+    pendingSubscriptionDelete?.let { subscription ->
+        AlertDialog(
+            onDismissRequest = { pendingSubscriptionDelete = null },
+            title = { Text(stringResource(R.string.subscription_delete_title)) },
+            text = { Text(stringResource(R.string.subscription_delete_text, subscription.metadata.title)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingSubscriptionDelete = null
+                    vm.removeSubscription(subscription.id) { result ->
+                        showProfileStatus(result.fold(
+                            onSuccess = { resources.getString(R.string.subscription_deleted) },
+                            onFailure = { UserErrorText.from(context, it) },
+                        ))
+                    }
+                }) { Text(stringResource(R.string.subscription_delete)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingSubscriptionDelete = null }) { Text(stringResource(R.string.action_cancel)) }
+            },
+        )
     }
 
     pendingExportId?.let { profileId ->
@@ -280,7 +377,7 @@ internal fun HomeRoute(
                                 ),
                             )
                         }.onFailure {
-                            profileActionStatus = resources.getString(R.string.home_export_failed)
+                            showProfileStatus(resources.getString(R.string.home_export_failed))
                         }
                     }
                 }) { Text(stringResource(R.string.action_send)) }
@@ -288,7 +385,7 @@ internal fun HomeRoute(
             dismissButton = { TextButton(onClick = { pendingExportId = null }) { Text(stringResource(R.string.action_cancel)) } },
         )
     }
-    pendingSwitchId?.let { profileId ->
+    pendingSwitchId?.takeIf { id -> profiles.any { it.id == id } }?.let { profileId ->
         AlertDialog(
             onDismissRequest = { pendingSwitchId = null },
             title = { Text(stringResource(R.string.home_switch_title)) },
@@ -297,7 +394,7 @@ internal fun HomeRoute(
                 TextButton(onClick = {
                     pendingSwitchId = null
                     vm.switchActiveProfileAndReconnect(profileId) { result ->
-                        if (result.isFailure) profileActionStatus = resources.getString(R.string.home_switch_failed)
+                        if (result.isFailure) showProfileStatus(resources.getString(R.string.home_switch_failed))
                     }
                 }) { Text(stringResource(R.string.home_switch_confirm)) }
             },
@@ -339,18 +436,64 @@ private fun RoutingCard(policy: TunnelPolicy?, onClick: () -> Unit) {
 }
 
 @Composable
+private fun ProfileCardForList(
+    profile: VlessProfile,
+    activeProfileId: String?,
+    latencies: MutableMap<String, String>,
+    scope: CoroutineScope,
+    vm: HomeViewModel,
+    onSelect: (String) -> Unit,
+    onEdit: (String) -> Unit,
+    onStatus: (String) -> Unit,
+    onShare: () -> Unit,
+    isLastInSubscription: Boolean = false,
+) {
+    val context = LocalContext.current
+    val resources = LocalResources.current
+    val id = profile.id
+    val select = { onSelect(id) }
+    val favorite = {
+        vm.setProfileFavorite(id, !profile.favorite) { result ->
+            result.onFailure { onStatus(UserErrorText.from(context, it)) }
+        }
+    }
+    val testLatency: () -> Unit = {
+        latencies[id] = resources.getString(R.string.status_checking)
+        scope.launch {
+            latencies[id] = vm.testProfileLatency(id).fold(
+                onSuccess = { resources.getString(R.string.latency_ms, it) },
+                onFailure = { resources.getString(R.string.status_unreachable) },
+            )
+        }
+    }
+    val duplicate = {
+        vm.duplicateProfile(id, { resources.getString(R.string.profile_copy_name, it) }) { result ->
+            onStatus(resources.getString(
+                if (result.isSuccess) R.string.home_duplicate_done else R.string.home_duplicate_failed,
+            ))
+        }
+    }
+    if (profile.subscriptionId == null) {
+        ProfileCard(profile, id == activeProfileId, latencies[id], select, favorite, { onEdit(id) }, testLatency, duplicate, onShare)
+    } else {
+        SubscriptionProfileRow(
+            profile, id == activeProfileId, isLastInSubscription, latencies[id], select, favorite, testLatency, duplicate, onShare,
+        )
+    }
+}
+
+@Composable
 private fun ProfileCard(
     profile: VlessProfile,
     isActive: Boolean,
     latency: String?,
     onSelect: () -> Unit,
     onToggleFavorite: () -> Unit,
-    onEdit: () -> Unit,
+    onEdit: (() -> Unit)?,
     onLatency: () -> Unit,
     onDuplicate: () -> Unit,
     onShare: () -> Unit,
 ) {
-    var showMenu by remember { mutableStateOf(false) }
     Card(
         onClick = onSelect,
         modifier = Modifier.fillMaxWidth(),
@@ -376,29 +519,42 @@ private fun ProfileCard(
                 }
             }
             TextButton(onClick = onToggleFavorite) { Text(if (profile.favorite) "★" else "☆") }
-            Box {
-                IconButton(onClick = { showMenu = true }) {
-                    Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.home_profile_actions))
-                }
-                DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-                    DropdownMenuItem(text = { Text(stringResource(R.string.home_latency)) }, onClick = {
-                        showMenu = false
-                        onLatency()
-                    })
-                    DropdownMenuItem(text = { Text(stringResource(R.string.action_edit)) }, onClick = {
-                        showMenu = false
-                        onEdit()
-                    })
-                    DropdownMenuItem(text = { Text(stringResource(R.string.home_duplicate)) }, onClick = {
-                        showMenu = false
-                        onDuplicate()
-                    })
-                    DropdownMenuItem(text = { Text(stringResource(R.string.action_share)) }, onClick = {
-                        showMenu = false
-                        onShare()
-                    })
-                }
+            ProfileActionsMenu(onEdit, onLatency, onDuplicate, onShare)
+        }
+    }
+}
+
+@Composable
+internal fun ProfileActionsMenu(
+    onEdit: (() -> Unit)?,
+    onLatency: () -> Unit,
+    onDuplicate: () -> Unit,
+    onShare: () -> Unit,
+) {
+    var showMenu by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { showMenu = true }, modifier = Modifier.size(48.dp)) {
+            Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.home_profile_actions))
+        }
+        DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+            DropdownMenuItem(text = { Text(stringResource(R.string.home_latency)) }, onClick = {
+                showMenu = false
+                onLatency()
+            })
+            if (onEdit != null) {
+                DropdownMenuItem(text = { Text(stringResource(R.string.action_edit)) }, onClick = {
+                    showMenu = false
+                    onEdit()
+                })
             }
+            DropdownMenuItem(text = { Text(stringResource(R.string.home_duplicate)) }, onClick = {
+                showMenu = false
+                onDuplicate()
+            })
+            DropdownMenuItem(text = { Text(stringResource(R.string.action_share)) }, onClick = {
+                showMenu = false
+                onShare()
+            })
         }
     }
 }

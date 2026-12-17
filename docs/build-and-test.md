@@ -6,7 +6,7 @@
 - Для iOS-таргетов `shared` нужен macOS; на Windows они пропускаются (`kotlin.native.ignoreDisabledTargets=true`).
 
 ## Версии и параметры (`gradle.properties`, `build.gradle.kts`)
-AGP 9.2.1 · Kotlin 2.2.10 (+compose и serialization плагины) · compileSdk 37 · targetSdk 35 · minSdk 26 (в `gradle.properties`) · JVM 17 · `org.gradle.jvmargs=-Xmx3g` · `versionCode`/`versionName` — в `androidApp/build.gradle.kts` (сейчас 1.1.1 / 9). Публикация подписанного APK — [release.md](release.md).
+AGP 9.2.1 · Kotlin 2.2.10 (+compose и serialization плагины) · compileSdk 37 · targetSdk 35 · minSdk 26 (в `gradle.properties`) · JVM 17 · `org.gradle.jvmargs=-Xmx3g` · `versionName`/`versionCode` — в `androidApp/build.gradle.kts` (сейчас 1.2.0 / 10). Публикация подписанного APK — [release.md](release.md).
 
 ## Команды
 
@@ -48,12 +48,14 @@ AGP 9.2.1 · Kotlin 2.2.10 (+compose и serialization плагины) · compile
 | Набор | Расположение | Кол-во/что |
 |---|---|---|
 | shared (commonTest) | `shared/src/commonTest` | контроллер сессии (10 сценариев), компилятор, валидация policy, парсер/форматтер, редакция |
-| androidApp unit | `androidApp/src/test` | хранилище и миграции (`VaultTest`), целостность секретов, session-файлы, плитка, DNS и маршрутизация (ViewModel/черновик), решения автоматизации, перезапуска сервиса и сторожа |
+| androidApp unit | `androidApp/src/test` | хранилище и миграции (`VaultTest`), целостность секретов, session-файлы, плитка, DNS и маршрутизация (ViewModel/черновик), решения автоматизации, перезапуска сервиса и сторожа, синхронизация подписок, ошибки HTTP и расписание |
 | androidApp instrumented | `androidApp/src/androidTest` | начальный статус туннеля, константы контрактов, замена секрета |
 
 Не покрыто тестами: `NothingVpnService`, `libbox/*`, UI, платформенная часть `VpnAutomationCoordinator` (решения покрыты `AutomationDecisionsTest`), ViewModel экранов (кроме `DnsViewModelTest` и черновика маршрутизации `RoutingDraftTest`), `KeystoreVaultCipher` и `AndroidLegacySource` (требуют устройства; логика хранилища и миграции покрыта `VaultTest` с фейками).
 
 ## Ручная проверка перед релизом
+
+Сценарии импорта, перезагрузки и обновления подписок приведены в [чек-листе подписок](subscriptions.md#ручная-проверка-на-android).
 Чек-лист тестовой эксплуатации и как сообщать о проблемах — [testing-checklist.md](testing-checklist.md).
 
 Подключение и отключение; смена Wi-Fi ↔ мобильная сеть; отключение из уведомления и плитки; QR-импорт; per-app режимы; DNS-исключения; поведение системной блокировки без VPN; автозапуск после перезагрузки (если включён); Always-on (туннель поднимается после перезагрузки и обновления приложения); отозвать VPN из системных настроек; английский язык интерфейса.

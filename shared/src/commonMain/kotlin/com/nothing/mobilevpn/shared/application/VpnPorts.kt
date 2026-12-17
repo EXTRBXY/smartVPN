@@ -3,6 +3,8 @@ package com.nothing.mobilecore.shared.application
 import com.nothing.mobilecore.shared.domain.TunnelPolicy
 import com.nothing.mobilecore.shared.domain.TunnelStatus
 import com.nothing.mobilecore.shared.domain.VlessProfile
+import com.nothing.mobilecore.shared.domain.VpnError
+import com.nothing.mobilecore.shared.domain.vpnFail
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.StateFlow
@@ -26,6 +28,10 @@ interface ProfileRepositoryPort {
     suspend fun upsert(profile: VlessProfile)
     suspend fun delete(profileId: String)
     suspend fun getActiveProfileId(): String?
+    suspend fun readActiveProfile(onRead: (VlessProfile) -> Unit): VlessProfile {
+        val id = getActiveProfileId() ?: vpnFail(VpnError.NoActiveProfile)
+        return (listProfiles().find { it.id == id } ?: vpnFail(VpnError.ProfileNotFound)).also(onRead)
+    }
     suspend fun setActiveProfileId(id: String?)
     suspend fun getTunnelPolicy(): TunnelPolicy
 

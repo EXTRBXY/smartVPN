@@ -29,6 +29,19 @@ object UserErrorText {
         VpnError.ProfileEncryptionInvalid -> R.string.user_error_profile_encryption
         VpnError.ProfileOptionsInvalid -> R.string.user_error_profile_options
 
+        VpnError.SubscriptionUrl -> R.string.subscription_error_url
+        VpnError.SubscriptionHttp -> R.string.subscription_error_http
+        VpnError.SubscriptionNetwork -> R.string.subscription_error_network
+        VpnError.SubscriptionTimeout -> R.string.subscription_error_timeout
+        VpnError.SubscriptionContent -> R.string.subscription_error_content
+        VpnError.SubscriptionLimit -> R.string.subscription_error_limit
+        VpnError.SubscriptionInProgress -> R.string.subscription_error_in_progress
+        VpnError.SubscriptionDuplicate -> R.string.subscription_error_duplicate
+        VpnError.SubscriptionMissing -> R.string.subscription_error_missing
+        VpnError.SubscriptionStorage -> R.string.subscription_error_storage
+        VpnError.SubscriptionRequiresDisconnect -> R.string.subscription_error_requires_disconnect
+        VpnError.SubscriptionManaged -> R.string.subscription_error_managed
+
         VpnError.LinkNotVless -> R.string.user_error_only_vless
         VpnError.LinkInvalid -> R.string.user_error_link_invalid
         VpnError.LinkInvalidUuid -> R.string.user_error_invalid_uuid

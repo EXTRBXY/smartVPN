@@ -13,6 +13,7 @@ Android-first VPN-клиент для протокола **VLESS** (TLS / Realit
 | [android-app.md](android-app.md) | Модуль `androidApp`: все пакеты и классы, UI-маршруты, ресурсы, манифест |
 | [vpn-lifecycle.md](vpn-lifecycle.md) | Подключение, отключение, восстановление, автоматизация, плитка, sequence-диаграммы |
 | [sing-box-config.md](sing-box-config.md) | Какой JSON генерируется и как policy превращается в `VpnService.Builder` |
+| [subscriptions.md](subscriptions.md) | Добавление, обновление и ручная проверка подписок 3x-ui |
 | [data-and-storage.md](data-and-storage.md) | Где и что хранится, шифрование, миграция, session-файлы |
 | [security.md](security.md) | Модель угроз и реализованные меры |
 | [build-and-test.md](build-and-test.md) | Сборка, libbox.aar, подпись, CI, тесты, ручная проверка |

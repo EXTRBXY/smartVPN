@@ -1,5 +1,6 @@
 package com.nothing.mobilecore.shared.application
 
+import com.nothing.mobilecore.shared.domain.ProxyProtocol
 import com.nothing.mobilecore.shared.domain.RoutingMode
 import com.nothing.mobilecore.shared.domain.TunnelPolicy
 import com.nothing.mobilecore.shared.domain.TunnelStatus
@@ -103,6 +104,37 @@ class VpnSessionControllerRecoveryTest {
 
         assertTrue(result.isFailure)
         assertEquals(0, systemVpn.startCalls)
+    }
+
+    @Test
+    fun passwordBasedProfilesConnectWithoutUuid() = runBlocking {
+        for (protocol in listOf(ProxyProtocol.TROJAN, ProxyProtocol.SHADOWSOCKS)) {
+            val profile = VlessProfile(
+                id = "managed-profile",
+                name = "Synthetic",
+                uuid = "",
+                host = "example.test",
+                port = 443,
+                protocol = protocol,
+                password = "synthetic",
+                subscriptionId = "synthetic-subscription",
+            )
+            val systemVpn = FakeSystemVpn(failStartTimes = 0)
+            val controller = VpnSessionController(
+                FakeProfileRepository(profile),
+                object : SingBoxConfigCompilerPort {
+                    override fun compile(profile: VlessProfile, policy: TunnelPolicy) = Result.success("{}")
+                },
+                SingBoxCoreInfoPort { "1.0.0" },
+                systemVpn,
+                SessionConfigWriter { "/tmp/session.json" },
+            )
+            assertTrue(controller.connectSuspend().isSuccess)
+            assertEquals(1, systemVpn.startCalls)
+            assertEquals(profile.id, controller.busyProfileId)
+            controller.disconnectSuspend().getOrThrow()
+            assertNull(controller.busyProfileId)
+        }
     }
 
     @Test

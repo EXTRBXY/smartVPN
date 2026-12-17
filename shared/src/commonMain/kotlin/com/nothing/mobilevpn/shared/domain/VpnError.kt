@@ -32,6 +32,20 @@ enum class VpnError(val code: String) {
     LinkSchemeDeferred("link_scheme_deferred"),
     XhttpInvalid("xhttp_invalid"),
 
+    // Подписки
+    SubscriptionUrl("subscription_url"),
+    SubscriptionHttp("subscription_http"),
+    SubscriptionNetwork("subscription_network"),
+    SubscriptionTimeout("subscription_timeout"),
+    SubscriptionContent("subscription_content"),
+    SubscriptionLimit("subscription_limit"),
+    SubscriptionInProgress("subscription_in_progress"),
+    SubscriptionDuplicate("subscription_duplicate"),
+    SubscriptionMissing("subscription_missing"),
+    SubscriptionStorage("subscription_storage"),
+    SubscriptionRequiresDisconnect("subscription_requires_disconnect"),
+    SubscriptionManaged("subscription_managed"),
+
     // Политика туннеля
     PerAppRequiresPackages("per_app_requires_packages"),
     InvalidPackageName("invalid_package_name"),

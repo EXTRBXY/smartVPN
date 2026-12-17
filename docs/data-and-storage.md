@@ -4,7 +4,7 @@
 
 | Хранилище | Тип | Что хранит | Класс |
 |---|---|---|---|
-| `noBackupFilesDir/vault/state.bin` | зашифрованный файл (AES-256-GCM, ключ в Android Keystore) | JSON `StoredVault`: профили **вместе с секретами**, `activeProfileId`, `TunnelPolicy`, `settings` (`AppSettings`: автоматизация, доверенные Wi-Fi, наборы приложений, `connectionRequested`, время проверки обновления и отклонённый тег релиза), служебные флаги миграции | `VaultFile`, `VaultStore`, `ProfileRepositoryAndroid`, `AppPreferences` |
+| `noBackupFilesDir/vault/state.bin` | зашифрованный файл (AES-256-GCM, ключ в Android Keystore) | JSON `StoredVault`: профили **вместе с секретами**, `activeProfileId`, `TunnelPolicy`, `settings` (`AppSettings`: автоматизация, доверенные Wi-Fi, наборы приложений, `connectionRequested`, время проверки обновления и отклонённый тег релиза), подписки с секретными URL и состоянием обновления, служебные флаги миграции | `VaultFile`, `VaultStore`, `ProfileRepositoryAndroid`, `AppPreferences` |
 | `nothing_vpn_diagnostics` | SharedPreferences | журнал событий (≤80 строк) | `ConnectionEventLog` |
 | `noBackupFilesDir/sing-box-session-*.json(.tmp)` | файлы | JSON-конфиг сессии с секретами (живёт секунды) | `AndroidSessionConfigWriter` |
 | `filesDir/runtime`, `cacheDir` | каталоги libbox | рабочие данные и temp ядра | `LibboxAndroidBootstrap` |
@@ -22,7 +22,9 @@
 - **`VaultStore`** — состояние в памяти (`StateFlow`) + запись. Чтения ничего не пишут. Изменение (`update`) под мьютексом сначала записывается на диск и только потом становится видимым; ошибка записи пробрасывается вызывающему. Все чтения ждут `awaitReady()` — завершения загрузки при старте процесса.
 - **`ProfileRepositoryAndroid`** — `ProfileRepositoryPort` поверх `VaultStore`; `observeProfiles` — поток из состояния в памяти.
 
-Секреты профиля (`uuid`, `realityPublicKey`, `realityShortId`) хранятся внутри зашифрованного документа вместе с профилем — отдельного хранилища секретов больше нет. Профиль с пустым `uuid` считается недоступным: подключение падает с `profile_secret_unavailable`.
+Секреты профиля (`uuid`, пароль, `realityPublicKey`, `realityShortId`) хранятся в зашифрованном документе вместе с профилем. Для VLESS и VMess при подключении нужен UUID, для Trojan и Shadowsocks нужен пароль.
+
+В схему v3 добавлен список `subscriptions` с пустым значением по умолчанию. У узлов подписки задано поле `subscriptionId`, у локальных профилей оно отсутствует или равно `null`. Группа, её узлы, выбранный профиль и метаданные меняются одной записью `VaultStore.update`. Операции избранного и копирования читают актуальный профиль внутри той же блокировки. Секретный URL хранится только в vault. В задания Android передаётся только идентификатор системного задания. Сценарий описан в разделе [Подписки 3x-ui](subscriptions.md).
 
 ## Загрузка и миграция (`VaultBootstrap`)
 

@@ -44,6 +44,7 @@ class NothingVpnApp : Application() {
             ),
         )
         graph.appUpdates.start(applicationScope)
+        graph.subscriptionSchedule.start(applicationScope)
     }
 
     /**

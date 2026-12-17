@@ -12,6 +12,7 @@
 | `NothingVpnService` | `exported=false`, `BIND_VPN_SERVICE`, `foregroundServiceType=connectedDevice`, action `android.net.VpnService` |
 | `BootCompletedReceiver` | `exported=true`, `BOOT_COMPLETED` и `MY_PACKAGE_REPLACED` |
 | `TunnelWatchdogJobService` | `exported=false`, `BIND_JOB_SERVICE` (сторож туннеля, см. [vpn-lifecycle.md](vpn-lifecycle.md)) |
+| `SubscriptionRefreshJobService` | `exported=false`, `BIND_JOB_SERVICE`, фоновое обновление подписок при наличии сети |
 | `VpnQuickTileService` | `exported=true`, `BIND_QUICK_SETTINGS_TILE`, `QS_TILE` |
 | `FileProvider` | `exported=false`, отдаёт скачанный APK обновления из `cache/updates` |
 
@@ -60,6 +61,7 @@ Intent-протокол (`companion`): `ACTION_CONNECT` (`EXTRA_SESSION_ID`, `EX
 | `storage/*` | Зашифрованное хранилище: `KeystoreVaultCipher`, `VaultFile`, `StoredVault`, `VaultStore`, загрузка и двухфазная миграция `VaultBootstrap`, чтение старых данных `AndroidLegacySource`/`LegacyDecoder`/`ProfileSecretIntegrity`. См. [data-and-storage.md](data-and-storage.md) |
 | `AppPreferences` | Раздел `settings` зашифрованного `StoredVault`: флаги автоматизации, доверенные Wi-Fi, наборы маршрутизации (`RoutingRuleSet`), `connectionRequested`, метка проверки обновления; запись через фоновую очередь |
 | `update/*` | Проверка GitHub Releases, скачивание APK мимо VPN, предложение установки. См. [release.md](release.md) |
+| `subscriptions/*` | HTTPS-загрузка, синхронизация групп в vault, расписание JobScheduler. См. [subscriptions.md](subscriptions.md) |
 | `VpnAutomationCoordinator` | Автоподключение и health-монитор (см. [vpn-lifecycle.md](vpn-lifecycle.md)) |
 | `BootCompletedReceiver` | → `automation.onBootCompleted()` через `goAsync()` |
 | `TunnelWatchdog` + `TunnelWatchdogJobService` | Periodic persisted job (15 мин), пока туннель `Running` и `connectionRequested`; в новом процессе → `automation.restoreTunnel(PROCESS_RESTART)`. Решения — `TunnelWatchdogDecisions.kt` |
@@ -92,8 +94,8 @@ Intent-протокол (`companion`): `ACTION_CONNECT` (`EXTRA_SESSION_ID`, `EX
 
 | Маршрут | Composable / ViewModel | Назначение |
 |---|---|---|
-| `home` | `HomeRoute` / `HomeViewModel` | Кнопка подключения, статистика, режим маршрутизации, список профилей (выбор, задержка, избранное, копия, поделиться, редактирование), «самый быстрый», импорт, QR, переходы |
-| `import` | `ImportRoute` / `ImportViewModel` | Ручной импорт `vless://` |
+| `home` | `HomeRoute` / `HomeViewModel` | Кнопка подключения, статистика, режим маршрутизации, локальные профили и группы подписок (выбор, задержка, избранное, копия, отправка и редактирование локального профиля), «самый быстрый», импорт, QR, переходы |
+| `import` | `ImportRoute` / `ImportViewModel` | Импорт одиночного профиля или HTTPS-подписки |
 | `profile/edit/{profileId}` | `ProfileEditRoute` / `ProfileEditViewModel` | Редактирование профиля + проверка endpoint |
 | `routing` | `RoutingRoute` / `RoutingViewModel` | Режим (весь трафик / только выбранные / все, кроме выбранных) и приложения для него; у каждого режима свой список, переключение ничего не стирает; сохраняемые наборы; после сохранения при активном VPN — кнопка «Переподключить» |
 | `dns` | `DnsRoute` / `DnsViewModel` | System DNS / DoH, пресеты (Cloudflare, Google, Quad9, AdGuard), локальные домены, проверка доступности |

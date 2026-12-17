@@ -59,6 +59,7 @@ data class VlessProfile(
     val retained: List<RetainedParam> = emptyList(),
     /** Заметки о приоритете query/extra. Секретов не содержат. */
     val conflicts: List<String> = emptyList(),
+    val subscriptionId: String? = null,
 )
 
 /** UUID VLESS: версии 1–8 (RFC 9562). Единая проверка для парсера ссылок и формы редактирования. */

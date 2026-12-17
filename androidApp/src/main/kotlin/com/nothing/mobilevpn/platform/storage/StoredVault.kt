@@ -1,6 +1,7 @@
 package com.nothing.mobilecore.platform.storage
 
 import com.nothing.mobilecore.platform.AppSettings
+import com.nothing.mobilecore.platform.subscriptions.StoredSubscription
 import com.nothing.mobilecore.shared.domain.TunnelPolicy
 import com.nothing.mobilecore.shared.domain.VlessProfile
 import com.nothing.mobilecore.shared.domain.splitLegacyPackageList
@@ -31,6 +32,7 @@ internal data class StoredVault(
     val settings: AppSettings = AppSettings(),
     /** Настройки из старого открытого SharedPreferences уже перенесены (или их не было). */
     val legacySettingsImported: Boolean = false,
+    val subscriptions: List<StoredSubscription> = emptyList(),
 ) {
     /**
      * Приводит содержимое старой схемы к текущей.

@@ -4,7 +4,7 @@
 
 | Модуль | Плагины | Назначение |
 |---|---|---|
-| `:shared` | `com.android.kotlin.multiplatform.library`, `kotlin.multiplatform`, `serialization` | Платформенно-независимая логика. Таргеты: `android` (с `withHostTestBuilder`), `iosX64`, `iosArm64`, `iosSimulatorArm64`. Зависимости: coroutines 1.11.0, serialization-json 1.11.0, okio 3.9.1 (используется только для SHA-256 в `VlessLinkParser.stableId`). |
+| `:shared` | `com.android.kotlin.multiplatform.library`, `kotlin.multiplatform`, `serialization` | Платформенно-независимая логика. Таргеты: `android` (с `withHostTestBuilder`), `iosX64`, `iosArm64`, `iosSimulatorArm64`. Зависимости: coroutines 1.11.0, serialization-json 1.11.0, okio (SHA-256 и Base64). |
 | `:androidApp` | `com.android.application`, `kotlin.plugin.compose`, `serialization` | Приложение. Зависит от `:shared` и `libbox.aar` (через `flatDir`, а не `files()` — иначе AGP не распаковывает AAR). |
 
 Версии: AGP 9.2.1, Kotlin 2.2.10, Gradle 9.8.1, compileSdk 37, targetSdk 35, minSdk 26, JVM 17, Compose BOM 2026.09.00. SDK и координаты приложения задаются в `gradle.properties` (`android.compileSdk`, `android.targetSdk`, `android.minSdk`, `app.namespace`, `app.applicationId` = `com.nothing.mobilecore`).
@@ -20,9 +20,9 @@
 | Слой | Где | Содержимое |
 |---|---|---|
 | domain | `shared/.../domain` | `VlessProfile`, `TunnelPolicy` (+`validate()`), `RoutingMode`, `DnsMode`, `VpnSessionState`, `DnsHostValidation` |
-| application | `shared/.../application` | Порты (`VpnPorts.kt`), `VpnSessionController`, `SessionConfigWriter` |
+| application | `shared/.../application` | Порты (`VpnPorts.kt`), `VpnSessionController`, `SessionConfigWriter`, `ProfileService`, `SubscriptionListParser` |
 | infrastructure | `shared/.../infrastructure` | `SingBoxConfigCompiler`, `VlessLinkParser`, `VlessLinkFormatter`, `LogRedaction` |
-| platform | `androidApp/.../platform`, `.../libbox`, `.../vpn`, `.../quicksettings` | Реализации портов, `VpnService`, мост к libbox, автоматизация |
+| platform | `androidApp/.../platform`, `.../libbox`, `.../vpn`, `.../quicksettings` | Реализации портов, `VpnService`, мост к libbox, автоматизация, сеть и расписание подписок |
 | ui | `androidApp/.../ui`, `MainActivity.kt` | Compose-экраны по пакетам, ViewModel на экран, навигация, тема, тексты ошибок |
 
 Отступления от идеала описаны в [tech-debt.md](tech-debt.md) (в частности, часть ViewModel зависит от конкретных `AppPreferences`/`TunnelStatsMonitor`, а не от портов).
@@ -55,7 +55,8 @@ NothingVpnGraph(context)
  ├─ connectivityProbe      AndroidConnectivityProbe
  ├─ wifiInfo / installedApps / eventLog   WifiInfoProvider, InstalledAppsRepository, EventLogStore
  ├─ sessionController      VpnSessionController(profileRepository, configCompiler, singBoxCoreInfo, systemVpn, sessionConfigWriter)
- └─ profileService         ProfileService(profileRepository)
+ ├─ profileService         ProfileService(profileRepository)
+ └─ subscriptions          SubscriptionService(vaultStore, fetcher), SubscriptionRefreshSchedule
 ```
 
 Доступ: `(application as NothingVpnApp).graph` — из `MainActivity`, `VpnQuickTileService`, `BootCompletedReceiver` и `TunnelWatchdogJobService` (через `app.automation`). `NothingVpnService` берёт из графа `tunnelStatus`, `appPreferences` и `automation.restoreTunnel` (перезапуск системой, Always-on); параметры обычного подключения получает через `Intent`-extras (путь к конфигу и политику, без секретов).

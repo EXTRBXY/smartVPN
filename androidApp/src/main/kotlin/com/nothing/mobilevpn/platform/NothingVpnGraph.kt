@@ -3,6 +3,10 @@ package com.nothing.mobilecore.platform
 import android.content.Context
 import com.nothing.mobilecore.BuildConfig
 import com.nothing.mobilecore.platform.storage.AndroidLegacySettingsSource
+import com.nothing.mobilecore.platform.subscriptions.HttpsSubscriptionFetcher
+import com.nothing.mobilecore.platform.subscriptions.SubscriptionRefreshSchedule
+import com.nothing.mobilecore.platform.subscriptions.SubscriptionService
+import com.nothing.mobilecore.shared.domain.TunnelStatus
 import com.nothing.mobilecore.platform.update.AppUpdateController
 import com.nothing.mobilecore.platform.update.GitHubReleaseClient
 import com.nothing.mobilecore.platform.update.UpdateApkDownloader
@@ -38,7 +42,8 @@ class NothingVpnGraph(context: Context) {
         scope,
         onWriteFailed = { ConnectionEventLog.add(appContext, "Settings write failed: ${it.javaClass.simpleName}") },
     )
-    val profileRepository: ProfileRepositoryPort = ProfileRepositoryAndroid(vaultStore)
+    internal val profileStore = ProfileRepositoryAndroid(vaultStore)
+    val profileRepository: ProfileRepositoryPort = profileStore
     val configCompiler: SingBoxConfigCompilerPort = SingBoxConfigCompiler()
     val singBoxCoreInfo = AndroidSingBoxCoreInfo(appContext)
     val tunnelStatus = TunnelStatusRepository(appContext)
@@ -58,7 +63,18 @@ class NothingVpnGraph(context: Context) {
         configWriter = sessionConfigWriter,
         eventLog = { ConnectionEventLog.add(appContext, it) },
     )
-    val profileService = ProfileService(profileRepository, isTunnelBusy = { sessionController.isBusy })
+    private fun isTunnelBusy(): Boolean =
+        sessionController.isBusy || tunnelStatus.status.value !is TunnelStatus.Stopped
+
+    val profileService = ProfileService(profileRepository, isTunnelBusy = ::isTunnelBusy)
+
+    internal val subscriptions = SubscriptionService(
+        vaultStore,
+        HttpsSubscriptionFetcher(),
+        isTunnelBusy = ::isTunnelBusy,
+        busyProfileId = { sessionController.busyProfileId },
+    )
+    internal val subscriptionSchedule = SubscriptionRefreshSchedule(appContext, vaultStore)
     val appUpdates = AppUpdateController(
         context = appContext,
         preferences = appPreferences,

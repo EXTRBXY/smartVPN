@@ -15,7 +15,8 @@ UUID профиля и параметры Reality (`pbk`, `sid`); адрес с�
 | Экспорт | Ссылка с UUID отдаётся только после диалога-предупреждения; диагностический отчёт не содержит секретов | `HomeRoute`, `DiagnosticsRoute` |
 | Скриншоты | `FLAG_SECURE` в не-debug сборках | `MainActivity.onCreate` |
 | Состояние туннеля | Передаётся внутри процесса через `StateFlow` (`TunnelStatusRepository`); внутренних broadcast и собственного permission нет — нечего подделать извне | `TunnelStatusRepository`, `NothingVpnService` |
-| Экспортируемые компоненты | `VpnService` не экспортирован; экспортированы только Activity, boot-ресивер и tile (обязательно) | манифест |
+| URL подписки | HTTPS с системной проверкой TLS, без редиректов. Секретный URL хранится в vault, задания JobScheduler не содержат URL. Пользователь подтверждает адрес по имени хоста | `SubscriptionService`, `HttpsSubscriptionFetcher`, `SubscriptionRefreshJobService` |
+| Экспортируемые компоненты | `VpnService` не экспортирован; задания используют закрытые сервисы с `BIND_JOB_SERVICE`; экспортированы только Activity, boot-ресивер и tile | манифест |
 | Уведомления ядра | Открытие URL только `https` и не localhost/`.local`/private/link-local/CGNAT/loopback | `NothingVpnService.isSafeNotificationUrl` |
 | Сетевой трафик приложения | Cleartext запрещён | `network_security_config.xml` |
 | Резервное копирование | Отключено | `allowBackup=false`, пустые rules |

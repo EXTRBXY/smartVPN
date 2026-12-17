@@ -65,6 +65,11 @@
             </intent-filter>
         </service>
 
+        <service
+            android:name=".platform.subscriptions.SubscriptionRefreshJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <!-- Сторож туннеля: поднимает VPN, если процесс погиб, а система не перезапустила сервис. -->
         <service
             android:name=".platform.TunnelWatchdogJobService"

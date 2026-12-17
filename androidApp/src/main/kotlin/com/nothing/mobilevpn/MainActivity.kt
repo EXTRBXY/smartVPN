@@ -21,6 +21,7 @@ import com.nothing.mobilecore.ui.NothingVpnTheme
 import com.nothing.mobilecore.ui.navigation.AppNavGraph
 import com.nothing.mobilecore.ui.update.UpdateHost
 import com.nothing.mobilecore.ui.profiles.ImportViewModel
+import com.nothing.mobilecore.ui.profiles.QrSubscriptionConfirmation
 
 /**
  * Единственная Activity: тема, навигация и то, что требует Activity — QR-сканер, запрос
@@ -33,6 +34,12 @@ class MainActivity : ComponentActivity() {
 
     private val qrScannerLauncher = registerForActivityResult(ScanContract()) { result ->
         val link = result.contents ?: return@registerForActivityResult
+        if (importViewModel.isSubscriptionInput(link)) {
+            if (!importViewModel.stageQrSubscription(link)) {
+                Toast.makeText(this, R.string.subscription_error_url, Toast.LENGTH_LONG).show()
+            }
+            return@registerForActivityResult
+        }
         importViewModel.importAndActivate(link) { imported ->
             val text = if (imported.isSuccess) R.string.qr_import_success else R.string.qr_import_failed
             Toast.makeText(this, text, if (imported.isSuccess) Toast.LENGTH_SHORT else Toast.LENGTH_LONG).show()
@@ -70,6 +77,7 @@ class MainActivity : ComponentActivity() {
                         onPrepareVpnAndConnect = ::prepareVpnAndConnect,
                     )
                     UpdateHost((application as NothingVpnApp).graph.appUpdates)
+                    QrSubscriptionConfirmation(importViewModel)
                 }
             }
         }

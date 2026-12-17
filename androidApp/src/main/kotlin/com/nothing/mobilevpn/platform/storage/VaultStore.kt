@@ -3,6 +3,9 @@ package com.nothing.mobilecore.platform.storage
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -46,6 +49,12 @@ internal class VaultStore(
         initialize(StoredVault())
     }
 
+    /** Снимок для старта VPN выдаётся после завершения начатой записи. */
+    suspend fun <T> read(reader: (StoredVault) -> T): T {
+        awaitReady()
+        return mutex.withLock { reader(mutableState.value) }
+    }
+
     suspend fun update(transform: (StoredVault) -> StoredVault): StoredVault {
         awaitReady()
         check(writable) { "storage_read_only" }
@@ -53,8 +62,12 @@ internal class VaultStore(
             val current = mutableState.value
             val next = transform(current)
             if (next != current) {
-                withContext(io) { file.write(StoredVault.encode(next)) }
-                mutableState.value = next
+                currentCoroutineContext().ensureActive()
+                // Диск и StateFlow должны сменить снимок даже при отмене после записи.
+                withContext(io + NonCancellable) {
+                    file.write(StoredVault.encode(next))
+                    mutableState.value = next
+                }
             }
             next
         }

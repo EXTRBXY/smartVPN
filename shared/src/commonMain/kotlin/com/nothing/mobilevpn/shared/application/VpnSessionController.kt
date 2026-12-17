@@ -1,5 +1,6 @@
 package com.nothing.mobilecore.shared.application
 
+import com.nothing.mobilecore.shared.domain.ProxyProtocol
 import com.nothing.mobilecore.shared.domain.TunnelPolicy
 import com.nothing.mobilecore.shared.domain.TunnelStatus
 import com.nothing.mobilecore.shared.domain.VpnError
@@ -73,6 +74,12 @@ class VpnSessionController(
             VpnSessionState.Disconnected, is VpnSessionState.Error -> false
         }
 
+    private val sessionProfileId = MutableStateFlow<String?>(null)
+
+    /** Профиль, из которого собирается или уже собран конфиг текущей сессии. */
+    val busyProfileId: String?
+        get() = sessionProfileId.value.takeIf { isBusy || tunnelStatus.value !is TunnelStatus.Stopped }
+
     fun connect() {
         val requestGeneration = stopGeneration.value
         scope.launch { connectForGeneration(requestGeneration) }
@@ -133,11 +140,12 @@ class VpnSessionController(
             }
             _lastError.value = null
             val attemptResult = runCatching {
-                val profileId = profileRepository.getActiveProfileId()
-                    ?: vpnFail(VpnError.NoActiveProfile)
-                val profile = profileRepository.listProfiles().find { it.id == profileId }
-                    ?: vpnFail(VpnError.ProfileNotFound)
-                ensure(profile.uuid.isNotBlank()) { VpnError.ProfileSecretUnavailable }
+                val profile = profileRepository.readActiveProfile { sessionProfileId.value = it.id }
+                val hasCredential = when (profile.protocol) {
+                    ProxyProtocol.VLESS, ProxyProtocol.VMESS -> profile.uuid.isNotBlank()
+                    ProxyProtocol.TROJAN, ProxyProtocol.SHADOWSOCKS -> !profile.password.isNullOrBlank()
+                }
+                ensure(hasCredential) { VpnError.ProfileSecretUnavailable }
                 ensure(profile.hasCompleteRealityKeys()) { VpnError.ProfileSecretUnavailable }
                 val policy = profileRepository.getTunnelPolicy()
                 policy.validate().getOrThrow()
